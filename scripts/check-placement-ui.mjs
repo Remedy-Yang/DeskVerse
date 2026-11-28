@@ -9,9 +9,13 @@ const near=(a,b)=>assert.ok(Math.abs(a-b)<.001,`${a} != ${b}`);
 try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});page.on('pageerror',error=>errors.push(error.message));
  await page.route('**/api/generation/**',route=>{
-  const request=route.request(),path=new URL(request.url()).pathname;assert.equal(request.method(),'GET','This test must not submit a paid generation');
-  if(path.endsWith('/config'))return route.fulfill({json:{configured:false,csrf:'test'}});
-  if(path.endsWith('/jobs'))return route.fulfill({json:{jobs:[{id:jobId,name:process.env.PHOTO_MODEL_NAME||'易拉罐',status:'ready',modelUrl:'/api/generation/models/'+jobId+'.glb'}]}});
+  const request=route.request(),path=new URL(request.url()).pathname;
+  if(path.endsWith('/jobs')){
+   assert.equal(request.method(),'POST');
+   return route.fulfill({status:202,json:{id:jobId,name:process.env.PHOTO_MODEL_NAME||'易拉罐',status:'ready',modelUrl:'/api/generation/models/'+jobId+'.glb'}});
+  }
+  assert.equal(request.method(),'GET');
+  if(path.endsWith('/config'))return route.fulfill({json:{configured:true,csrf:'test'}});
   if(path.includes('/models/'))return route.fulfill({contentType:'model/gltf-binary',body:fixture});
   throw new Error('Unexpected API route');
  });
@@ -31,7 +35,10 @@ try{
  const freelyMoved=(await state()).objects.find(o=>o.id===chair.id);assert.deepEqual(freelyMoved.position,[8,-100,-150]);near(freelyMoved.rotation[1],35);assert.deepEqual(freelyMoved.scale,[1.2,1.2,1.2]);
  await page.locator('#undo').click();assert.deepEqual((await state()).objects.find(o=>o.id===chair.id).position,chair.position);
  await page.locator('[data-panel-tab="assets"]').click();
- await page.locator('.generation-job button').click();await page.waitForFunction(()=>window.deskverse.getState().objects.length===4&&document.getElementById('loading').hidden,null,{timeout:60000});
+ await page.locator('#photo-open').click();
+ await page.locator('#photo-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aKYQAAAAASUVORK5CYII=','base64')});
+ await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4&&document.getElementById('loading').hidden,null,{timeout:60000});
  let photo=(await state()).objects.at(-1),photoId=photo.id;
  assert.equal(photo.referenceSize.category,'can');assert.equal(photo.calibrated,false);assert.deepEqual(photo.dimensionsCm.map(n=>+n.toFixed(3)),[6.6,12.2,6.6]);near(photo.worldBoundsCm.max[1]-photo.worldBoundsCm.min[1],12.2);near(photo.worldBoundsCm.min[1],0);
  if(process.env.PHOTO_MODEL_PATH)assert.notDeepEqual(photo.modelOrientation,[0,0,0,1]);
@@ -61,7 +68,8 @@ try{
  await page.evaluate(id=>window.deskverse.setTransform(id,{position:[35,0,0]}),photoId);await page.locator('#view-focus').click();await page.waitForTimeout(1000);await page.screenshot({path:resolve(output,'upright-photo-reference-sizes.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.locator('#toggle-inspector').click();await page.locator('#reference-category').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,'reference-mobile.png'),fullPage:true});
  const fit=await page.locator('.reference-section').evaluate(element=>element.scrollWidth<=element.clientWidth+1);assert.ok(fit);
- await page.setViewportSize({width:1440,height:1000});await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
- await page.locator('.generation-job button').click();await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);assert.equal((await state()).objects.at(-1).referenceSize.category,'can');
+ await page.locator('#delete-object').click();await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);
+ await page.locator('#toggle-assets').click();await page.locator('.generation-job button').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4&&document.getElementById('loading').hidden);assert.equal((await state()).objects.at(-1).referenceSize.category,'can');
  assert.deepEqual(errors,[]);console.log('Placement UI passed: advisory-only collisions, unrestricted transform and drawers, upright photo model, category defaults and three presets, orientation undo/redo, merchant-chart controls retained, mobile, category reimport. OCR and API mocked; no paid requests. Evidence:',output);
 }finally{await browser.close();}

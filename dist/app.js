@@ -10,7 +10,7 @@ import {AXES,MAX_FILE_SIZE,normalizeModel,boundsOf,cacheStaticBounds,placeOnSurf
 import {initPhotoGeneration} from './generation.js';
 import {prepareDeskModel,createDrawerSystems,createDoorSystem,extractChair,findStoragePosition,upperBedSurface} from './drawers.js';
 import {colliders,capturePose,applyPose,assessTransform,sceneContact} from './collision.js';
-import {REFERENCE_PROFILES,profileFor,inferCategory,referenceLabel,prepareReferenceModel,setModelOrientation,orientRecord,rotateRecord,applyReferenceSize,savePhotoCategory} from './reference.js';
+import {REFERENCE_PROFILES,profileFor,inferCategory,referenceLabel,prepareReferenceModel,setModelOrientation,orientRecord,rotateRecord,applyReferenceSize} from './reference.js';
 import {placementReport} from './placement.js';
 import {renderPlan} from './plan-view.js';
 import {LayoutSchemes} from './workspaces.js';
@@ -153,6 +153,7 @@ const draco=new DRACOLoader();draco.setDecoderPath('./vendor/three/addons/libs/d
 const ktx2=new KTX2Loader().setTranscoderPath('./vendor/three/addons/libs/basis/').detectSupport(renderer);
 const loader=new GLTFLoader().setDRACOLoader(draco).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
 const records=new Map();let activeIds=[],selectedId=null,mode='translate',busy=false,snap=false,restoring=false,viewDistance=300,seatDistance=45,chairHeight=44.5,chairHeightRatio=.25,personHeight=170,seatViewActive=false,endpointHit=null;
+const photoCategories=new Map();
 let modelLibrary=null;
 let drawers=[],drawer=null,door=null,drawerAnimation=0,doorAnimation=0;
 const acceptedPoses=new Map();let collisionStatus={detected:false,blocked:false,message:''},collisionToastAt=0;
@@ -264,7 +265,7 @@ function renderReferenceSizes(record){
  $('reference-note').textContent=record.baseSize.toArray().some(value=>value<1e-8)?'零厚度模型，无法估算厚度':'参考值，非照片测量尺寸';
  if(!record.calibrated&&record.referenceSizeIndex!==null&&record.referenceSizeIndex!==undefined)$('size-note').textContent='常见参考尺寸，尚未按实物校准。';
 }
-$('reference-category').onchange=event=>mutate(record=>{record.referenceCategoryId=event.target.value;applyCommonSize(record,profileFor(record.referenceCategoryId).defaultIndex);if(record.photoJobId)savePhotoCategory(localStorage,record.photoJobId,record.referenceCategoryId);});
+$('reference-category').onchange=event=>mutate(record=>{record.referenceCategoryId=event.target.value;applyCommonSize(record,profileFor(record.referenceCategoryId).defaultIndex);if(photoCategories.has(record.photoJobId))photoCategories.set(record.photoJobId,record.referenceCategoryId);});
 $('orient-model').onclick=()=>mutate(record=>{const bottom=boundsOf(record.root).min.y;orientRecord(record,record.referenceCategoryId);record.root.rotation.x=0;record.root.rotation.z=0;placeOnSurface(record.root,bottom);});
 for(const axis of ['x','z'])$('orient-'+axis).onclick=()=>mutate(record=>{rotateRecord(record,axis);record.referenceSizeIndex=null;});
 async function recognizeSizeChart(file){
@@ -740,7 +741,7 @@ updatePlacement();checkpoint();setMode('translate');
 $('model-library-count').textContent=String(MODEL_ASSETS.length);
 modelLibrary=initModelLibrary({container:$('model-library'),loader,onAdd:addLibraryAsset,onError:error=>toast(error.message)});
 window.addEventListener('beforeunload',()=>modelLibrary.dispose(),{once:true});
-initPhotoGeneration({toast,isInScene:id=>activeIds.some(idInScene=>records.get(idInScene).sourceFile==='DeskVerse-'+id+'.glb'),importModel:async(file,job)=>{
+initPhotoGeneration({toast,photoCategories,isInScene:id=>activeIds.some(idInScene=>records.get(idInScene).sourceFile==='DeskVerse-'+id+'.glb'),importModel:async(file,job)=>{
  if(busy)throw new Error('场景正在载入其他模型，请稍后再放入。');
  await importFiles([file],'item',{name:job.name,categoryId:job.categoryId,photoGenerated:true,photoJobId:job.id});const record=activeIds.map(id=>records.get(id)).find(record=>record.sourceFile===file.name);
  if(!record)return false;record.name=job.name;renderList();inspector();emit();checkpoint();return true;

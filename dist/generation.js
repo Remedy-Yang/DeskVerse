@@ -1,14 +1,12 @@
-import {REFERENCE_PROFILES,inferCategory,profileFor,referenceLabel,photoCategory,savePhotoCategory} from './reference.js';
+import {REFERENCE_PROFILES,inferCategory,profileFor,referenceLabel} from './reference.js';
 const $=id=>document.getElementById(id);
 const labels={submitting:'提交中',queued:'排队中',generating:'正在建模',downloading:'下载中',ready:'GLB 已就绪',failed:'生成失败',uncertain:'提交结果待核对'};
 const running=job=>['submitting','queued','generating','downloading'].includes(job.status);
 
-export async function initPhotoGeneration({importModel,isInScene,toast}){
+export async function initPhotoGeneration({importModel,isInScene,photoCategories,toast}){
  let config=null,requestId=null,submitting=false,polling=false,savingKey=false;
  const photos=[];
  const jobs=new Map(),autoImport=new Set(),importing=new Set();
- try{const pending=JSON.parse(sessionStorage.getItem('deskverse-generation-pending')||'[]');if(Array.isArray(pending))for(const id of pending)if(typeof id==='string')autoImport.add(id);}catch{}
- function rememberPending(){try{sessionStorage.setItem('deskverse-generation-pending',JSON.stringify([...autoImport]));}catch{}}
  const dialog=$('photo-dialog'),submit=$('photo-submit');
  const category=$('photo-category');category.replaceChildren(new Option('自动','auto'),...REFERENCE_PROFILES.map(profile=>new Option(profile.name,profile.id)));
  function updateReference(){const profile=profileFor(category.value==='auto'?inferCategory($('photo-name').value):category.value);$('photo-reference-size').textContent=profile.name+' · '+referenceLabel(profile.sizes[profile.defaultIndex][1])+'（参考）';}
@@ -17,8 +15,8 @@ export async function initPhotoGeneration({importModel,isInScene,toast}){
   const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),35000);
   try{const response=await fetch('/api/generation/'+path,{cache:'no-store',signal:controller.signal,...options});
    if(!(response.headers.get('content-type')||'').includes('application/json'))throw new Error('照片建模需使用 python3 start.py 启动，静态预览服务不支持。');
-   const data=await response.json();if(!response.ok)throw new Error(data.error||'本机建模服务不可用。');return data;
-  }catch(error){if(error.name==='AbortError')throw new Error('本机服务响应超时，任务可能已受理，请先查看任务列表。');throw error;}finally{clearTimeout(timeout);}
+   const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'本机建模服务不可用。'),{status:response.status});return data;
+  }catch(error){if(error.name==='AbortError')throw new Error('本机服务响应超时。');throw error;}finally{clearTimeout(timeout);}
  }
  function updateSubmit(){const submitted=jobs.has(requestId);submit.disabled=!config?.configured||!photos.length||!$('photo-consent').checked||!$('photo-name').value.trim()||submitting||savingKey||submitted;$('photo-submit-label').textContent=submitting?'正在提交…':submitted?'该任务已提交':'确认并生成';$('photo-choose').disabled=submitting;$('photo-name').disabled=submitting;category.disabled=submitting;$('photo-consent').disabled=submitting;$('generation-key-save').disabled=!config?.csrf||submitting||savingKey;$('generation-key').disabled=submitting||savingKey;for(const button of $('photo-previews').querySelectorAll('button'))button.disabled=submitting;}
  function showError(message){$('photo-error').textContent=message;$('photo-error').hidden=!message;}
@@ -29,16 +27,16 @@ export async function initPhotoGeneration({importModel,isInScene,toast}){
  }
  function selectionChanged(){requestId=photos.length?crypto.randomUUID():null;$('photo-consent').checked=false;showError('');renderPhotos();updateSubmit();}
  async function importJob(job){
-  if(importing.has(job.id))return;if(isInScene(job.id)){autoImport.delete(job.id);rememberPending();return;}
+  if(importing.has(job.id))return;if(isInScene(job.id)){autoImport.delete(job.id);return;}
   importing.add(job.id);renderJobs();
   try{
    const response=await fetch(job.modelUrl);if(!response.ok)throw new Error('GLB 尚未下载完成。');
    const blob=await response.blob();
    const file=new File([blob],'DeskVerse-'+job.id+'.glb',{type:'model/gltf-binary'});
-   const categoryId=photoCategory(localStorage,job.id)||'auto';
+   const categoryId=photoCategories.get(job.id)||'auto';
    if(!await importModel(file,{...job,categoryId}))throw new Error('模型暂未导入，请稍后点击放入场景重试。');
    autoImport.delete(job.id);toast(job.name+' 已放入场景，请确认真实尺寸。');
-  }catch(error){autoImport.delete(job.id);toast(error.message);}finally{rememberPending();importing.delete(job.id);renderJobs();}
+  }catch(error){autoImport.delete(job.id);toast(error.message);}finally{importing.delete(job.id);renderJobs();}
  }
  const placedJobs=new Map();
  function renderJobs(){
@@ -71,16 +69,16 @@ export async function initPhotoGeneration({importModel,isInScene,toast}){
   try{config=await api('config');renderConfig();}
   catch(error){config=null;$('generation-config').textContent=error.message;updateSubmit();}
  }
- async function loadJobs(){
-  try{const data=await api('jobs');if(!Array.isArray(data.jobs))throw new Error('任务列表格式无效。');for(const job of data.jobs)jobs.set(job.id,job);renderJobs();for(const job of jobs.values())if(job.status==='ready'&&autoImport.has(job.id))await importJob(job);}
-  catch(error){if(config)$('generation-config').textContent=error.message;}
- }
  async function poll(){
   if(polling||!config)return;polling=true;
   try{for(const job of jobs.values()){
    if(!running(job))continue;
-   try{const current=await api('jobs/'+job.id);jobs.set(job.id,current);renderJobs();if(current.status==='ready'&&autoImport.has(current.id))await importJob(current);if(['failed','uncertain'].includes(current.status)){autoImport.delete(current.id);rememberPending();}}
-   catch(error){job.error=error.message;renderJobs();}
+   try{const current=await api('jobs/'+job.id);jobs.set(job.id,current);renderJobs();if(current.status==='ready'&&autoImport.has(current.id))await importJob(current);if(['failed','uncertain'].includes(current.status))autoImport.delete(current.id);}
+   catch(error){
+    if(error.status===404){job.status='uncertain';job.error='本机无法确认此任务，请先在 Rodin 控制台核对。';autoImport.delete(job.id);}
+    else job.error=error.message;
+    renderJobs();
+   }
   }}finally{polling=false;}
  }
  $('photo-open').onclick=()=>{showError('');dialog.showModal();loadConfig();};
@@ -108,22 +106,30 @@ export async function initPhotoGeneration({importModel,isInScene,toast}){
  $('photo-form').onsubmit=async event=>{
   event.preventDefault();if(submit.disabled)return;
   submitting=true;updateSubmit();showError('');
-  const categoryId=category.value;savePhotoCategory(localStorage,requestId,categoryId);
+  const categoryId=category.value,name=$('photo-name').value.trim();let sent=false;
   try{
    const images=[];for(const {file} of photos)images.push(await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('照片读取失败。'));reader.readAsDataURL(file);}));
-   const job=await api('jobs',{method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':config.csrf},body:JSON.stringify({id:requestId,name:$('photo-name').value.trim(),images,confirmed:true})});
-   requestId=job.id;savePhotoCategory(localStorage,job.id,categoryId);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);rememberPending();renderJobs();
+   const body=JSON.stringify({id:requestId,name,images,confirmed:true});sent=true;
+   const job=await api('jobs',{method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':config.csrf},body});
+   requestId=job.id;photoCategories.set(job.id,categoryId);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);renderJobs();
    if(job.status==='uncertain'){showError(job.error+' 请在 Rodin 控制台核对，本站不会自动重新提交。');}
    else if(job.status==='failed'){showError(job.error||'生成失败，请核对账户后重新选择照片。');}
    else{dialog.close();toast('任务已提交，生成完成后将自动放入场景。');if(job.status==='ready')await importJob(job);}
    // 同一组照片不自动创建新编号，重复点击只查询已有任务，避免重复扣费。
-  }catch(error){showError(error.message+' 请勿反复创建任务；可刷新查看任务列表。');if(requestId){autoImport.add(requestId);rememberPending();}await loadJobs();}
+  }catch(error){
+   if(sent&&(!error.status||error.status>=500&&error.status!==503)){
+    const message='提交结果待核对；此页面只查询本次任务，不会自动重发。';
+    jobs.set(requestId,{id:requestId,name,status:'submitting',imageCount:photos.length,error:message});
+    photoCategories.set(requestId,categoryId);autoImport.add(requestId);renderJobs();void poll();
+    showError(error.message+' '+message);
+   }else showError(error.message);
+  }
   finally{submitting=false;updateSubmit();}
  };
  window.addEventListener('deskverse:change',()=>{
   for(const id of jobs.keys())if(placedJobs.get(id)!==isInScene(id)){renderJobs();break;}
  });
  window.addEventListener('beforeunload',()=>{for(const {url} of photos)URL.revokeObjectURL(url);});
- await loadConfig();if(config){await loadJobs();poll();}
+ await loadConfig();
  const interval=setInterval(poll,6000);window.addEventListener('pagehide',()=>clearInterval(interval),{once:true});
 }
