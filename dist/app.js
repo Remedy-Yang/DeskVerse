@@ -21,6 +21,7 @@ import {LAYOUT_ASSETS,legacyModel,validateLayout} from './layout-import.js';
 import {initPanelResize} from './panel-resize.js';
 import {initModelLibrary,MODEL_ASSETS} from './model-library.js';
 import {bindAssetLights} from './asset-lights.js';
+import {createMonitorVideo,bindMonitorVideoPanel} from './monitor-video.js';
 const $=id=>document.getElementById(id);
 const MAX_SIZE_CHART_BYTES=20*1024*1024;
 let sizeOcrWorkerPromise=null;
@@ -143,6 +144,9 @@ const acceptedPoses=new Map();let collisionStatus={detected:false,blocked:false,
 const layouts=new LayoutSchemes();let history=layouts.history,placementState=null,floorHeight=-38.9,planDrag=null;const sizeChartUrls=new Set(),deskView=new DeskWireframe();
 const raycaster=new THREE.Raycaster();const pointer=new THREE.Vector2();let activeDrag=null,seatPan=null,seatPanOffsetX=0,pointerDown=null,gizmoGesture=false;
 const item=()=>records.get(selectedId);
+const monitorVideoPanel=bindMonitorVideoPanel();
+const monitorRecords=new Set();
+function syncMonitorVideoPanel(){monitorVideoPanel.show(item()?.monitorVideo?.player);}
 const table=()=>activeIds.map(id=>records.get(id)).find(r=>r.role==='table');
 const topY=()=>{const t=table();return t?t.root.position.y+(t.surfaceHeightCm??getDimensions(t).y):0;};
 // 竖屏保留横向视野，避免窄画布裁掉家具；缩放只影响投影，不改场景布局。
@@ -245,12 +249,39 @@ async function recognizeSizeChart(file){
  const worker=await sizeOcrWorkerPromise;
  try{return (await worker.recognize(file)).data.text;}catch(error){await worker.terminate().catch(()=>{});sizeOcrWorkerPromise=null;throw error;}
 }
-function select(id){selectedId=id&&activeIds.includes(id)?id:null;const owner=drawers.find(d=>d.id===item()?.storage?.drawerId);if(owner)drawer=owner;attach();renderList();inspector();renderSizeVariants(item());renderDrawerControls();}
+function select(id){selectedId=id&&activeIds.includes(id)?id:null;syncMonitorVideoPanel();const owner=drawers.find(d=>d.id===item()?.storage?.drawerId);if(owner)drawer=owner;attach();renderList();inspector();renderSizeVariants(item());renderDrawerControls();}
 function setMode(next){if(seatViewActive)setSeatViewActive(false);mode=next;for(const el of document.querySelectorAll('[data-mode]')){el.classList.toggle('active',el.dataset.mode===mode);el.setAttribute('aria-pressed',String(el.dataset.mode===mode));}attach();if(mode!=='place')hideSurfacePreview();$('scene-hint').textContent=(mode==='drag'?'直接拖动沿 XZ 平面移动；中键拖动环绕查看':mode==='translate'?'拖动 X / Y / Z 箭头自由移动；中键拖动环绕查看':mode==='place'?'移动鼠标查看坐标，左键单击放置；中键拖动环绕查看':mode==='rotate'?'拖动彩色圆环旋转物品；中键拖动环绕查看':'拖动手柄缩放；中键拖动环绕查看')+'；按住右键拖动平移视角';canvas.style.cursor=mode==='drag'?'grab':mode==='place'?'crosshair':'default';}
 function snapshot(){return {selectedId,selectedDrawerId:drawer?.id,drawerOpenings:Object.fromEntries(drawers.map(d=>[d.id,d.opening])),doorOpening:door?.opening??1,items:activeIds.map(id=>{const r=records.get(id);return {id,name:r.name,position:r.root.position.toArray(),rotation:r.root.rotation.toArray(),scale:r.root.scale.toArray(),orientation:r.orientationRoot?.quaternion.toArray(),referenceCategoryId:r.referenceCategoryId,referenceSizeIndex:r.referenceSizeIndex,grounded:r.grounded,surfaceY:r.surfaceY,storage:r.storage?{...r.storage}:null,calibrated:r.calibrated,activeSizeVariantId:r.activeSizeVariantId,sizeVariants:r.sizeVariants.map(variant=>({...variant,dimensions:[...variant.dimensions]})),sizeChartUrl:r.sizeChartUrl,sizeChartName:r.sizeChartName,sizeOcrStatus:r.sizeOcrStatus};})};}
 function historyButtons(){$('undo').disabled=history.index<=0||busy;$('redo').disabled=history.index>=history.entries.length-1||busy;}
-function checkpoint(){if(!restoring)history.push(snapshot());historyButtons();}
-function switchWorkspace(id){if(busy||planDrag||activeDrag||seatPan||transform.dragging||id===layouts.id)return;cancelAnimationFrame(drawerAnimation);cancelAnimationFrame(doorAnimation);const state=layouts.switchTo(id,snapshot());history=layouts.history;hideSurfacePreview();restore(state);for(const button of document.querySelectorAll('[data-workspace]')){const active=button.dataset.workspace===layouts.id;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}if(seatViewActive)setSeatView();toast('已切换到方案 '+layouts.id.toUpperCase()+'，两套布局与撤销记录独立保留。');}
+function pruneMonitorMedia(workspace,items){
+ const candidates=new Map();
+ for(const r of monitorRecords)if(r.monitorVideo.has(workspace))candidates.set(r.id,r);
+ for(const {id} of items)candidates.delete(id);
+ for(const entry of layouts.slots[workspace].history.entries){
+  if(!candidates.size)break;
+  for(const {id} of JSON.parse(entry).items)candidates.delete(id);
+ }
+ for(const r of candidates.values())if(r.monitorVideo.forget(workspace))monitorRecords.delete(r);
+}
+function checkpoint(){
+ if(!restoring){
+  const state=snapshot(),mayDiscard=history.index<history.entries.length-1||history.entries.length===history.limit;
+  history.push(state);
+  if(mayDiscard)pruneMonitorMedia(layouts.id,state.items);
+ }
+ historyButtons();
+}
+function switchWorkspace(id){
+ if(busy||planDrag||activeDrag||seatPan||transform.dragging||id===layouts.id)return;
+ cancelAnimationFrame(drawerAnimation);cancelAnimationFrame(doorAnimation);
+ const previous=layouts.id,current=snapshot();
+ if(!layouts.slots[id].state)for(const {id:recordId} of current.items)records.get(recordId).monitorVideo?.copy(previous,id);
+ const state=layouts.switchTo(id,current);history=layouts.history;hideSurfacePreview();restore(state);
+ pruneMonitorMedia(previous,current.items);
+ for(const button of document.querySelectorAll('[data-workspace]')){const active=button.dataset.workspace===layouts.id;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
+ if(seatViewActive)setSeatView();
+ toast('已切换到方案 '+layouts.id.toUpperCase()+'，两套布局与撤销记录独立保留。');
+}
 for(const button of document.querySelectorAll('[data-workspace]'))button.onclick=()=>switchWorkspace(button.dataset.workspace);
 function restore(state){if(!state||planDrag)return;cancelAnimationFrame(drawerAnimation);cancelAnimationFrame(doorAnimation);restoring=true;transform.detach();for(const id of activeIds)scene.remove(records.get(id).root);activeIds=state.items.map(s=>s.id);drawers=table()?.drawerSystems||[];drawer=drawers.find(d=>d.id===state.selectedDrawerId)||drawers[0]||null;door=table()?.doorSystem||null;for(const d of drawers)d.setOpening(state.drawerOpenings?.[d.id]??state.drawerOpening??0);door?.setOpening(state.doorOpening??1);for(const s of state.items){const r=records.get(s.id);if(s.orientation)setModelOrientation(r,new THREE.Quaternion().fromArray(s.orientation));r.name=s.name??r.name;r.root.position.fromArray(s.position);r.root.rotation.fromArray(s.rotation);r.root.scale.fromArray(s.scale);r.referenceCategoryId=s.referenceCategoryId??'generic';r.referenceSizeIndex=s.referenceSizeIndex??null;r.grounded=s.grounded;r.surfaceY=s.surfaceY;r.storage=s.storage?{...s.storage}:null;r.calibrated=s.calibrated;r.activeSizeVariantId=s.activeSizeVariantId??null;r.sizeVariants=(s.sizeVariants||[]).map(variant=>({...variant,dimensions:[...variant.dimensions]}));r.sizeChartUrl=s.sizeChartUrl??null;r.sizeChartName=s.sizeChartName??null;r.sizeOcrStatus=s.sizeOcrStatus??null;scene.add(r.root);}syncDeskView();surfaceUpdate();rememberPoses();refreshCollision();select(state.selectedId);restoring=false;historyButtons();emit();}
 function exportState(){return {schemaVersion:1,units:'cm',workspace:{id:layouts.id,label:'方案 '+layouts.id.toUpperCase()},appearance:{theme:themeId},view:{mode:projection,cameraType:camera.type,position:camera.position.toArray(),target:controls.target.toArray(),zoom:camera.zoom},placement:structuredClone(placementState),coordinateSystem:{handedness:'right',up:'Y',horizontal:'X',depth:'Z',rotationUnit:'degrees',rotationOrder:'XYZ',pivot:'bottom-center-before-rotation'},surface:{type:table()?'model-work-surface':'reference-plane',heightCm:topY(),tableId:table()?.id||null,referenceSizeCm:[140,75]},lighting:{preset:lightingPresetId,intensity:lightingIntensity,warmth:lightingWarmth},drawers:drawers.map(d=>d.state()),doors:door?[door.state()]:[],collision:{enabled:true,mode:'warn',method:'per-part-obb',...collisionStatus},objects:activeIds.map(id=>{const r=records.get(id);return {...recordState(r),storage:r.storage?{...r.storage}:null,modelOrientation:r.orientationRoot?.quaternion.toArray()??null,referenceSize:r.referenceSizeIndex===null||r.referenceSizeIndex===undefined?null:{category:r.referenceCategoryId,index:r.referenceSizeIndex,estimated:true}};})};}
@@ -381,7 +412,7 @@ canvas.addEventListener('pointercancel',event=>{if(!endSeatPan(event))endDrag(ev
 canvas.addEventListener('dblclick',event=>{const r=hit(event);if(r){select(r.id);focus(r.root);}});
 function setBusy(value,text){busy=value;modelLibrary?.setBusy(value);$('loading').hidden=!value;if(text)$('loading-text').textContent=text;for(const id of ['import-layout','upload-zone','import-table','load-real','load-demo','delete-object','confirm-size','center-object','turn-left','turn-right','reset-rotation','export','render-export','view-distance-range','seat-view','seat-distance-range','chair-height-range','person-height','lighting-preset','lighting-intensity','lighting-warmth'])$(id).disabled=value;for(const button of document.querySelectorAll('[data-distance],[data-seat-distance],[data-workspace],[data-projection]'))button.disabled=value;$('size-chart-button').disabled=value||!!item()?.locked;$('add-size-variant').disabled=value||!!item()?.locked;renderReferenceSizes(item());renderDrawerControls();historyButtons();if(!value)inspector();}
 // 解析、尺寸归一化和机构准备均在离线对象上完成；失败不会移除当前桌柜。
-async function prepareBuffer(buffer,sourceFile,role='item',options={}){
+async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,...options}={}){
  if(buffer.byteLength>MAX_FILE_SIZE)throw new Error('单个模型不能超过 80 MB，请先简化网格或贴图。');
  inspectGLB(buffer);const gltf=await loader.parseAsync(buffer,'');let hasMesh=false;gltf.scene.traverse(o=>{if(o.isMesh){hasMesh=true;o.castShadow=true;o.receiveShadow=options.icon!=='monitor';const materials=Array.isArray(o.material)?o.material:[o.material];for(const material of materials){if(!material?.isMeshStandardMaterial)continue;const isWood=/wood|pbr|base_basic|transferred/i.test(material.name||'')||role==='table';if(isWood){material.roughness=Math.max(material.roughness??.7,.62);material.metalness=0;material.envMapIntensity=.55;}}}});if(!hasMesh)throw new Error('GLB 中没有网格模型。');
  const reference=role==='item'?prepareReferenceModel(gltf.scene,{category:options.categoryId||'auto',name:options.name||sourceFile,automatic:!!options.photoGenerated}):null;
@@ -407,6 +438,12 @@ async function prepareBuffer(buffer,sourceFile,role='item',options={}){
   if(chairModel&&options.includeChair!==false){const box=boundsOf(chairModel),center=box.getCenter(new THREE.Vector3()),geometry=normalizeModel(chairModel,Math.max(...box.getSize(new THREE.Vector3()).toArray())),chairId=crypto.randomUUID();geometry.root.userData.recordId=chairId;geometry.root.position.set(center.x,r.floorHeightCm,center.z);const chairRecord={...r,...geometry,id:chairId,builtinAsset:options.builtinAsset==='desk'?'chair':null,role:'item',furniture:'chair',name:'椅子',locked:false,bytes:0,surfaceHeightCm:null,surfaceFootprintCm:null,surfaceY:r.floorHeightCm,grounded:true,icon:'chair',sizeVariants:[],drawerSystems:undefined,doorSystem:undefined,sourceFile:options.builtinAsset==='desk'?'desk-real.glb#chair':sourceFile+'#chair',calibrated:true,chairHomeZ:center.z};chairRecord.initialDimensionsCm=getDimensions(chairRecord).toArray();children.push(chairRecord);}
  }
  if(role==='item')bindAssetLights(gltf.scene,options.lightEffect);
+ if(builtin==='monitor'||monitorVideo){
+  r.monitorVideo=createMonitorVideo(gltf.scene,root,()=>layouts.id,()=>{
+   monitorRecords.add(r);
+   if(item()===r)syncMonitorVideoPanel();
+  });
+ }
  return {record:r,children};
 }
 async function addBuffer(buffer,sourceFile,role='item',options={}){
@@ -506,7 +543,10 @@ async function importLayout(files){
      const response=await fetch('./assets/'+asset.file);if(!response.ok)throw new Error('内置模型加载失败：'+asset.file);buffer=await response.arrayBuffer();options={...asset.options,...options};
     }else{
      const catalog=MODEL_ASSETS.find(asset=>asset.name===descriptor.modelName),cached=modelLibrary.find(descriptor.modelName);
-     if(catalog){const response=await fetch(catalog.path);if(!response.ok)throw new Error('资产库模型加载失败：'+catalog.name);buffer=await response.arrayBuffer();}
+     if(catalog){
+      const response=await fetch(catalog.path);if(!response.ok)throw new Error('资产库模型加载失败：'+catalog.name);
+      buffer=await response.arrayBuffer();options.monitorVideo=catalog.options.monitorVideo;
+     }
      else if(cached?.buffer){buffer=cached.buffer;}
      else{
       const filename=descriptor.sourceFile.split('/').pop(),matching=list.filter(file=>file.name===filename||fileModelName(file.name)===descriptor.modelName);

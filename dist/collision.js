@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {OBB} from 'three/addons/math/OBB.js';
+import {boundsOf} from './core.js';
 
 // Per-part OBBs keep furniture cavities usable. Imported single-mesh assets
 // deliberately use a conservative box rather than pretending to know cavities.
@@ -55,7 +56,7 @@ export function applyPose(root,pose){root.position.copy(pose.position);root.quat
 export function assessTransform(root,previous,obstacles,{floorY=-Infinity,path=true}={}){
  const moving=colliders(root),contact=firstOverlap(moving,obstacles);
  if(contact)return {detected:true,blocked:false,kind:'overlap',contact};
- if(new T.Box3().setFromObject(root,true).min.y<floorY-.015)return {detected:true,blocked:false,kind:'floor',contact:{floor:true}};
+ if(floorY!==-Infinity&&boundsOf(root).min.y<floorY-.015)return {detected:true,blocked:false,kind:'floor',contact:{floor:true}};
  if(previous&&path&&previous.quaternion.angleTo(root.quaternion)<1e-8&&previous.scale.distanceTo(root.scale)<1e-8){
   const delta=root.position.clone().sub(previous.position);
   const before=moving.map(part=>{const obb=part.obb.clone();obb.center.sub(delta);return {...part,obb};});
@@ -77,6 +78,6 @@ export function sceneContact(records,{floorY=-Infinity}={}){
   }
   if(overlaps(a.obb,b.obb))return {detected:true,blocked:false,kind:'overlap',contact:{a,b}};
  }
- for(const record of records)if(!record.locked&&new T.Box3().setFromObject(record.root,true).min.y<floorY-.015)return {detected:true,blocked:false,kind:'floor',contact:{floor:true,a:{ownerId:record.id,ownerName:record.name}}};
+ if(floorY!==-Infinity)for(const record of records)if(!record.locked&&boundsOf(record.root).min.y<floorY-.015)return {detected:true,blocked:false,kind:'floor',contact:{floor:true,a:{ownerId:record.id,ownerName:record.name}}};
  return {detected:false,blocked:false,kind:null,contact:null};
 }
