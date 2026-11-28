@@ -4,7 +4,7 @@ function model(id,name,category,directory,targetSize,categoryId='generic',rotati
 }
 export const MODEL_ASSETS=[
  model('keyboard-pbr','键盘','数码外设','02-数码外设/键盘',32,'keyboard',[-90,0,0]),
- {id:'monitor',name:'显示器',category:'数码外设',path:'/assets/monitor-real.glb',previewDirection:[-1,.6,-1.2],previewExposure:.65,options:{name:'显示器',targetSize:53.9,dimensions:[53.9,40.7,16.3],calibrated:false,categoryId:'monitor',icon:'monitor'}},
+ {id:'monitor',name:'显示器',category:'数码外设',path:'/assets/monitor-real.glb',previewDirection:[-1,.6,-1.2],previewExposure:.65,options:{name:'显示器',targetSize:53.9,dimensions:[53.9,40.7,16.3],calibrated:false,categoryId:'monitor',icon:'monitor',monitorVideo:true}},
  model('headphones-pbr','耳机','数码外设','02-数码外设/耳机',22),
  model('laptop-pbr','笔记本','数码外设','02-数码外设/笔记本',36),
  model('camera-pbr','相机','数码外设','02-数码外设/相机',24),

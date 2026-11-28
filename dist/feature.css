@@ -976,3 +976,8 @@ body[data-scene-tone="dark"] .optical-scale { color: #c1cad6; text-shadow: 0 1px
 @media (max-width: 389px) {
   .header-actions > .button, #render-export { width: 26px; min-width: 26px; padding: 0; }
 }
+
+.monitor-video-name,.monitor-video-status{margin:0 0 8px;font-size:12px;overflow-wrap:anywhere}
+.monitor-video-actions{display:flex;flex-wrap:wrap;gap:6px}
+.monitor-video-actions .button{flex:1 0 auto}
+.monitor-video-status{margin:8px 0 0}

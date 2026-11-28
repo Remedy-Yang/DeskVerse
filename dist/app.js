@@ -21,6 +21,7 @@ import {LAYOUT_ASSETS,legacyModel,validateLayout} from './layout-import.js';
 import {initPanelResize} from './panel-resize.js';
 import {initModelLibrary,MODEL_ASSETS} from './model-library.js';
 import {bindAssetLights} from './asset-lights.js';
+import {createMonitorVideo,bindMonitorVideoPanel} from './monitor-video.js';
 const $=id=>document.getElementById(id);
 const MAX_SIZE_CHART_BYTES=20*1024*1024;
 let sizeOcrWorkerPromise=null;
@@ -143,6 +144,8 @@ const acceptedPoses=new Map();let collisionStatus={detected:false,blocked:false,
 const layouts=new LayoutSchemes();let history=layouts.history,placementState=null,floorHeight=-38.9,planDrag=null;const sizeChartUrls=new Set(),deskView=new DeskWireframe();
 const raycaster=new THREE.Raycaster();const pointer=new THREE.Vector2();let activeDrag=null,seatPan=null,seatPanOffsetX=0,pointerDown=null,gizmoGesture=false;
 const item=()=>records.get(selectedId);
+const monitorVideoPanel=bindMonitorVideoPanel();
+function syncMonitorVideoPanel(){monitorVideoPanel.show(item()?.monitorVideo);}
 const table=()=>activeIds.map(id=>records.get(id)).find(r=>r.role==='table');
 const topY=()=>{const t=table();return t?t.root.position.y+(t.surfaceHeightCm??getDimensions(t).y):0;};
 // 竖屏保留横向视野，避免窄画布裁掉家具；缩放只影响投影，不改场景布局。
@@ -245,7 +248,7 @@ async function recognizeSizeChart(file){
  const worker=await sizeOcrWorkerPromise;
  try{return (await worker.recognize(file)).data.text;}catch(error){await worker.terminate().catch(()=>{});sizeOcrWorkerPromise=null;throw error;}
 }
-function select(id){selectedId=id&&activeIds.includes(id)?id:null;const owner=drawers.find(d=>d.id===item()?.storage?.drawerId);if(owner)drawer=owner;attach();renderList();inspector();renderSizeVariants(item());renderDrawerControls();}
+function select(id){selectedId=id&&activeIds.includes(id)?id:null;syncMonitorVideoPanel();const owner=drawers.find(d=>d.id===item()?.storage?.drawerId);if(owner)drawer=owner;attach();renderList();inspector();renderSizeVariants(item());renderDrawerControls();}
 function setMode(next){if(seatViewActive)setSeatViewActive(false);mode=next;for(const el of document.querySelectorAll('[data-mode]')){el.classList.toggle('active',el.dataset.mode===mode);el.setAttribute('aria-pressed',String(el.dataset.mode===mode));}attach();if(mode!=='place')hideSurfacePreview();$('scene-hint').textContent=(mode==='drag'?'直接拖动沿 XZ 平面移动；中键拖动环绕查看':mode==='translate'?'拖动 X / Y / Z 箭头自由移动；中键拖动环绕查看':mode==='place'?'移动鼠标查看坐标，左键单击放置；中键拖动环绕查看':mode==='rotate'?'拖动彩色圆环旋转物品；中键拖动环绕查看':'拖动手柄缩放；中键拖动环绕查看')+'；按住右键拖动平移视角';canvas.style.cursor=mode==='drag'?'grab':mode==='place'?'crosshair':'default';}
 function snapshot(){return {selectedId,selectedDrawerId:drawer?.id,drawerOpenings:Object.fromEntries(drawers.map(d=>[d.id,d.opening])),doorOpening:door?.opening??1,items:activeIds.map(id=>{const r=records.get(id);return {id,name:r.name,position:r.root.position.toArray(),rotation:r.root.rotation.toArray(),scale:r.root.scale.toArray(),orientation:r.orientationRoot?.quaternion.toArray(),referenceCategoryId:r.referenceCategoryId,referenceSizeIndex:r.referenceSizeIndex,grounded:r.grounded,surfaceY:r.surfaceY,storage:r.storage?{...r.storage}:null,calibrated:r.calibrated,activeSizeVariantId:r.activeSizeVariantId,sizeVariants:r.sizeVariants.map(variant=>({...variant,dimensions:[...variant.dimensions]})),sizeChartUrl:r.sizeChartUrl,sizeChartName:r.sizeChartName,sizeOcrStatus:r.sizeOcrStatus};})};}
 function historyButtons(){$('undo').disabled=history.index<=0||busy;$('redo').disabled=history.index>=history.entries.length-1||busy;}
@@ -407,6 +410,9 @@ async function prepareBuffer(buffer,sourceFile,role='item',options={}){
   if(chairModel&&options.includeChair!==false){const box=boundsOf(chairModel),center=box.getCenter(new THREE.Vector3()),geometry=normalizeModel(chairModel,Math.max(...box.getSize(new THREE.Vector3()).toArray())),chairId=crypto.randomUUID();geometry.root.userData.recordId=chairId;geometry.root.position.set(center.x,r.floorHeightCm,center.z);const chairRecord={...r,...geometry,id:chairId,builtinAsset:options.builtinAsset==='desk'?'chair':null,role:'item',furniture:'chair',name:'椅子',locked:false,bytes:0,surfaceHeightCm:null,surfaceFootprintCm:null,surfaceY:r.floorHeightCm,grounded:true,icon:'chair',sizeVariants:[],drawerSystems:undefined,doorSystem:undefined,sourceFile:options.builtinAsset==='desk'?'desk-real.glb#chair':sourceFile+'#chair',calibrated:true,chairHomeZ:center.z};chairRecord.initialDimensionsCm=getDimensions(chairRecord).toArray();children.push(chairRecord);}
  }
  if(role==='item')bindAssetLights(gltf.scene,options.lightEffect);
+ if(builtin==='monitor'||options.monitorVideo){
+  r.monitorVideo=createMonitorVideo(gltf.scene,root,()=>{if(item()===r)syncMonitorVideoPanel();});
+ }
  return {record:r,children};
 }
 async function addBuffer(buffer,sourceFile,role='item',options={}){
@@ -506,7 +512,10 @@ async function importLayout(files){
      const response=await fetch('./assets/'+asset.file);if(!response.ok)throw new Error('内置模型加载失败：'+asset.file);buffer=await response.arrayBuffer();options={...asset.options,...options};
     }else{
      const catalog=MODEL_ASSETS.find(asset=>asset.name===descriptor.modelName),cached=modelLibrary.find(descriptor.modelName);
-     if(catalog){const response=await fetch(catalog.path);if(!response.ok)throw new Error('资产库模型加载失败：'+catalog.name);buffer=await response.arrayBuffer();}
+     if(catalog){
+      const response=await fetch(catalog.path);if(!response.ok)throw new Error('资产库模型加载失败：'+catalog.name);
+      buffer=await response.arrayBuffer();options.monitorVideo=catalog.options.monitorVideo;
+     }
      else if(cached?.buffer){buffer=cached.buffer;}
      else{
       const filename=descriptor.sourceFile.split('/').pop(),matching=list.filter(file=>file.name===filename||fileModelName(file.name)===descriptor.modelName);
