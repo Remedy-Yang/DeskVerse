@@ -9,9 +9,9 @@ const html=await readFile(base+'/index.html','utf8');const ids=[...html.matchAll
 for(const file of ['style.css','feature.css','assets/demo-lamp.glb','assets/demo-monitor.glb','assets/desk-real.glb','assets/monitor-real.glb','assets/monitor-loop.mp4','vendor/three/addons/libs/draco/gltf/draco_wasm_wrapper.js','vendor/three/addons/libs/draco/gltf/draco_decoder.wasm','vendor/three/addons/libs/basis/basis_transcoder.js','vendor/three/addons/libs/basis/basis_transcoder.wasm','vendor/ocr/tesseract.esm.min.js','vendor/ocr/worker.min.js','vendor/ocr/core/worker.min.js','vendor/ocr/core/tesseract-core-lstm.wasm.js','vendor/ocr/core/tesseract-core-lstm.wasm','vendor/ocr/lang/chi_sim.traineddata'])await access(base+'/'+file);
 const previewPaths=new Set();
 for(const {id,previewPath} of MODEL_ASSETS){
- assert.equal(previewPath,`/assets/model-previews/${id}.webp`);
+ assert.equal(previewPath,`./assets/model-previews/${id}.webp`);
  assert.ok(!previewPaths.has(previewPath),'duplicate model preview '+previewPath);
  previewPaths.add(previewPath);
- await access(base+previewPath);
+ await access(path.resolve(base,previewPath));
 }
 console.log('Static dependencies verified:',visited.size,'JS modules;',ids.length,'unique UI IDs;',previewPaths.size,'model previews; GLB assets, decoders, and offline OCR files present.');

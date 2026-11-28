@@ -44,6 +44,7 @@ const staticBoundsGeometry=new WeakSet();
 export function cacheStaticBounds(root){
   root.traverse(object=>{if(object.isMesh&&object.geometry)staticBoundsGeometry.add(object.geometry);});
 }
+export function hasStaticBoundsGeometry(geometry){return staticBoundsGeometry.has(geometry);}
 
 // 只缓存未变形网格在当前世界矩阵下的精确顶点范围。
 function expandStaticMesh(box,mesh,geometry,position){
@@ -67,7 +68,7 @@ class PhysicalBounds extends THREE.Box3 {
   expandByObject(object, precise) {
     if(object.userData.renderOnly)return this;
     const geometry=object.geometry,position=geometry?.getAttribute('position');
-    if(!precise||!position||!staticBoundsGeometry.has(geometry)||!object.isMesh||object.isInstancedMesh||object.isSkinnedMesh||object.isBatchedMesh||geometry.morphAttributes.position?.length||object.getVertexPosition!==THREE.Mesh.prototype.getVertexPosition)return super.expandByObject(object,precise);
+    if(!precise||!position||!hasStaticBoundsGeometry(geometry)||!object.isMesh||object.isInstancedMesh||object.isSkinnedMesh||object.isBatchedMesh||geometry.morphAttributes.position?.length||object.getVertexPosition!==THREE.Mesh.prototype.getVertexPosition)return super.expandByObject(object,precise);
     object.updateWorldMatrix(false,false);
     expandStaticMesh(this,object,geometry,position);
     for(const child of object.children)this.expandByObject(child,precise);

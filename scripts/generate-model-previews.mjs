@@ -46,7 +46,7 @@ try{
      const dataUrl=await new Promise((resolve,reject)=>{
       const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);
      });
-     previews.push({path:asset.previewPath.slice(1),base64:dataUrl.split(',')[1]});
+     previews.push({path:asset.previewPath,base64:dataUrl.split(',')[1]});
     }catch(error){throw new Error(`${asset.id}：${error.message}`,{cause:error});}
    }
   }finally{renderer.dispose();ktx2.dispose();draco.dispose();}

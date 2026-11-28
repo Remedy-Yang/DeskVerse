@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {hasStaticBoundsGeometry} from './core.js';
 
 const EPS=1e-6,SUPPORT_TOLERANCE=.5,WELD_EPS=1e-5;
 const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
@@ -75,7 +76,7 @@ const upDirection=new THREE.Vector3();
 function meshTop(mesh){
  if(upDirection.set(0,1,0).transformDirection(mesh.matrixWorld).y<.9)return null;
  const topology=extractTopTopology(mesh.geometry);if(!topology.rings.length)return null;
- const cacheable=!mesh.children.length&&!mesh.isInstancedMesh&&!mesh.isSkinnedMesh&&!mesh.isBatchedMesh&&!mesh.geometry.morphAttributes.position?.length&&mesh.getVertexPosition===THREE.Mesh.prototype.getVertexPosition;
+ const cacheable=hasStaticBoundsGeometry(mesh.geometry)&&!mesh.children.length&&!mesh.isInstancedMesh&&!mesh.isSkinnedMesh&&!mesh.isBatchedMesh&&!mesh.geometry.morphAttributes.position?.length&&mesh.getVertexPosition===THREE.Mesh.prototype.getVertexPosition;
  const cached=cacheable?meshTopCache.get(mesh):null;
  if(cached?.topology===topology&&cached.matrix.equals(mesh.matrixWorld))return cached.value;
  const value=measureTop(mesh,topology);

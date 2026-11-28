@@ -24,7 +24,7 @@ export const MODEL_ASSETS=[
  {id:'desk-fixed',name:'固定桌柜',category:'家具',path:'/models/01-家具/桌柜/固定资产-桌柜.glb',fixed:true,options:{name:'固定桌柜'}}
 ].map(asset=>({
  ...asset,
- previewPath:`/assets/model-previews/${asset.id}.webp`,
+ previewPath:`./assets/model-previews/${asset.id}.webp`,
  sizeLabel:asset.fixed?'默认场景固定资产':asset.options.dimensions?`参考 ${asset.options.dimensions.join(' × ')} cm`:`参考最长边 ${asset.options.targetSize} cm`,
  sizeNote:asset.fixed?'默认场景已提供桌柜，不重复添加。':asset.id==='mattress'?'上铺单人床参考尺寸，非实测；默认放在床板上，可继续校准。':asset.options.dimensions?'采用默认显示器规格参考，非新实测；导入后可校准。':'参考预设，非实测；保持原始比例，导入后可校准尺寸。'
 }));

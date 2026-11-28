@@ -99,6 +99,18 @@ test('Desktop outline cache reuses topology while applying current world transfo
  assert.equal(moved.shapeSource,'named-top-mesh');near(area(moved.polygon),area(first.polygon)*8);assert.ok(moved.polygon.some(([x,z])=>Math.abs(x-10)<1e-5&&Math.abs(z-20)<1e-5));
 });
 
+test('Editable tabletop reports CPU vertex changes without a GPU update',()=>{
+ const root=new T.Group(),mesh=new T.Mesh(new T.BoxGeometry(20,2,20));
+ mesh.name='Desk_top_with_rounded_return';root.add(mesh);
+ const table={root,role:'table',calibrated:true};
+ const first=report([],null,{table}).surface;
+ assert.equal(first.shapeSource,'named-top-mesh');near(first.min[1],-1);
+ const position=mesh.geometry.getAttribute('position');
+ for(let i=0;i<position.count;i++)if(position.getY(i)<0)position.setY(i,-4);
+ const next=report([],null,{table}).surface;
+ near(next.min[1],-4);assert.deepEqual(next.rings,first.rings);
+});
+
 test('Repeated reports isolate cached outlines and follow moved and removed footprint parts',()=>{
  const table=surfaceTable([[-10,-10,10,10]]),item=record('item',[2,3,2]),part=new T.Mesh(new T.BoxGeometry(2,3,2));
  part.position.set(6,1.5,0);item.root.add(part);
