@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try {
+ const page=await browser.newPage({viewport:{width:1440,height:1000}});
+ const errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ await page.addInitScript(()=>{
+  const create=document.createElement.bind(document);
+  window.monitorVideos=[];
+  const createUrl=URL.createObjectURL.bind(URL),revokeUrl=URL.revokeObjectURL.bind(URL);
+  window.monitorBlobUrls=new Set();
+  URL.createObjectURL=blob=>{const url=createUrl(blob);if(blob.type==='video/mp4')window.monitorBlobUrls.add(url);return url;};
+  URL.revokeObjectURL=url=>{window.monitorBlobUrls.delete(url);revokeUrl(url);};
+  const OriginalImage=window.Image;
+  window.Image=class extends OriginalImage {
+   set src(url){if(!window.holdMonitorPhoto||!url.startsWith('blob:'))super.src=url;}
+   get src(){return super.src;}
+  };
+  document.createElement=(name,...options)=>{
+   const element=create(name,...options);
+   if(name==='video')window.monitorVideos.push(element);
+   return element;
+  };
+ });
+ await page.goto(process.env.DESKVERSE_URL||'http://127.0.0.1:8002');
+ await page.waitForFunction(()=>window.deskverse?.getState().objects.some(o=>o.sourceFile==='monitor_demo.glb')&&document.getElementById('loading').hidden);
+ let monitor=await page.evaluate(()=>window.deskverse.getState().objects.find(o=>o.sourceFile==='monitor_demo.glb').id);
+ const select=()=>page.evaluate(id=>window.deskverse.select(id),monitor);
+ const switchTo=async id=>{await page.locator(`[data-workspace="${id}"]`).click();await select();};
+ const text=async(id,value)=>page.waitForFunction(([id,value])=>document.getElementById(id).textContent===value,[id,value],{timeout:5000});
+ const clip=await readFile('dist/assets/monitor-loop.mp4');
+ const chooseVideo=async name=>{
+  await page.locator('#monitor-video-choose').click();
+  await page.locator('#monitor-video-file').setInputFiles({name,mimeType:'video/mp4',buffer:clip});
+  await text('monitor-video-name',name);
+ };
+ await select();
+ await chooseVideo('方案 A.mp4');
+ await page.evaluate(id=>window.deskverse.setTransform(id,{rotation:[96,0,0],grounded:true}),monitor);
+ const bounds=await page.evaluate(id=>window.deskverse.getState().objects.find(o=>o.id===id).worldBoundsCm,monitor);
+ await text('monitor-video-toggle','暂停');
+ await page.locator('#monitor-video-sound').click();
+ await text('monitor-video-sound','静音');
+ await page.evaluate(()=>{window.holdMonitorPhoto=true;});
+ await page.locator('#monitor-photo-choose').click();
+ await page.locator('#monitor-photo-file').setInputFiles({name:'slow.png',mimeType:'image/png',buffer:Buffer.from('slow')});
+ await text('monitor-video-status','正在载入屏幕内容…');
+ await page.locator('#monitor-video-sound').click({timeout:2000});
+ await text('monitor-video-sound','开启声音');
+ await page.locator('#monitor-video-toggle').click({timeout:2000});
+ await text('monitor-video-toggle','播放');
+ // 重新加载后验证方案复制，避免等待刻意挂起的图片载入。
+ await page.reload();
+ await page.waitForFunction(()=>window.deskverse?.getState().objects.some(o=>o.sourceFile==='monitor_demo.glb')&&document.getElementById('loading').hidden);
+ monitor=await page.evaluate(()=>window.deskverse.getState().objects.find(o=>o.sourceFile==='monitor_demo.glb').id);
+ await select();
+ await chooseVideo('方案 A.mp4');
+ await text('monitor-video-toggle','暂停');
+ await page.evaluate(()=>window.monitorVideos.findLast(video=>video.src.startsWith('blob:')).pause());
+ await page.evaluate(()=>{window.monitorVideos.findLast(video=>video.src.startsWith('blob:')).currentTime=2;});
+ await text('monitor-video-time','00:02');
+ await text('monitor-video-toggle','播放');
+ await page.evaluate(id=>window.deskverse.setTransform(id,{rotation:[96,0,0],grounded:true}),monitor);
+ await page.locator('#undo').click();
+ await select();
+ await text('monitor-video-toggle','播放');
+ await page.locator('#redo').click();
+ await select();
+ await switchTo('b');
+ await text('monitor-video-name','方案 A.mp4');
+ await text('monitor-video-time','00:02');
+ await page.locator('#monitor-wallpaper').click();
+ await text('monitor-video-name','默认壁纸');
+ assert.deepEqual(await page.evaluate(id=>window.deskverse.getState().objects.find(o=>o.id===id).worldBoundsCm,monitor),bounds);
+ await switchTo('a');
+ await text('monitor-video-name','方案 A.mp4');
+ await text('monitor-video-time','00:02');
+ await text('monitor-video-toggle','播放');
+ await switchTo('b');
+ await text('monitor-video-name','默认壁纸');
+ await page.locator('#monitor-demo-video').click();
+ await text('monitor-video-name','DeskVerse 演示片');
+ await page.evaluate(()=>{window.monitorVideos.findLast(video=>video.src.endsWith('monitor-loop.mp4')).src='data:video/mp4,broken';});
+ await text('monitor-video-status','视频播放失败，请重新选择视频或切换屏幕内容。');
+ await page.locator('[data-asset-id="monitor"] .model-library-add').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.filter(o=>o.role==='item').length===3&&document.getElementById('loading').hidden);
+ await chooseVideo('稍后删除.mp4');
+ const download=page.waitForEvent('download');
+ await page.locator('#export').click();
+ const stream=await (await download).createReadStream(),chunks=[];
+ for await(const chunk of stream)chunks.push(chunk);
+ const layout=JSON.parse(Buffer.concat(chunks).toString());
+ assert.equal(Object.values(layout.models).some(model=>Object.hasOwn(model.options,'monitorVideo')),false);
+ await page.locator('#undo').click();
+ assert.equal(await page.evaluate(()=>window.monitorBlobUrls.size),2);
+ await page.evaluate(id=>window.deskverse.setTransform(id,{rotation:[95,0,0]}),monitor);
+ await page.waitForFunction(()=>window.monitorBlobUrls.size===1);
+ assert.deepEqual(errors,[]);
+ console.log('Monitor UI passed: A/B media, playback controls, decode errors, geometry, layout export and media cleanup.');
+} finally {await browser.close();}

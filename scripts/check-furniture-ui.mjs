@@ -20,6 +20,11 @@ try{
  const initial=await state(),table=initial.objects.find(item=>item.role==='table'),chair=initial.objects.find(item=>item.name==='椅子');
  assert.equal(initial.objects.length,3);assert.ok(chair);assert.equal(initial.surface.heightCm,0);assert.equal(initial.collision.enabled,true);
  assert.ok(Math.abs(table.dimensionsCm[1]-210)<.001);assert.equal(chair.surfaceY,-76);
+ // 固定演示视频帧，避免视频动画干扰家具静止画面的像素对比。
+ const monitor=initial.objects.find(o=>o.sourceFile==='monitor_demo.glb');
+ await page.evaluate(id=>window.deskverse.select(id),monitor.id);
+ const playback=page.locator('#monitor-video-toggle').filter({hasText:/^暂停$/});
+ await playback.click();
  const rightDrawer=initial.drawers.find(drawer=>drawer.id==='right-drawer-1'),inside=rightDrawer.interiorCm,blockingPosition=[(inside.min[0]+inside.max[0])/2,chair.position[1],(inside.min[2]+inside.max[2])/2];
  await page.evaluate(({id,position})=>window.deskverse.setTransform(id,{position}),{id:chair.id,position:blockingPosition});
  await setOpening('right-drawer-1',1);assert.ok((await state()).collision.detected);assert.equal((await state()).collision.blocked,false);assert.equal(await opening('right-drawer-1'),1);
@@ -73,6 +78,9 @@ try{
  await page.locator('#toggle-inspector').click();assert.equal(await page.locator('#assets-dock').isVisible(),false);assert.equal(await page.locator('#inspector-dock').isVisible(),true);
  await page.keyboard.press('Escape');assert.equal(await page.locator('#inspector-dock').isVisible(),false);assert.equal(await page.locator('#toggle-inspector').evaluate(element=>element===document.activeElement),true);
  await page.locator('#toggle-assets').click();await page.locator('[data-panel-tab="furniture"]').focus();await page.keyboard.press('ArrowRight');assert.equal(await page.locator('#lighting-preset').isVisible(),true);assert.equal(await page.locator('#drawer-controls').isVisible(),false);
- await page.keyboard.press('Home');assert.equal(await page.locator('#object-list').isVisible(),true);
+ await page.keyboard.press('Home');
+ assert.equal(await page.locator('#assets-tab').getAttribute('aria-selected'),'true');
+ await page.locator('.asset-scene > summary').click();
+ assert.equal(await page.locator('#object-list').isVisible(),true);
  assert.deepEqual(errors,[]);console.log('Furniture UI passed: four independent drawers, right storage, chair pointer drag, door articulation, advisory-only collisions, unrestricted API movement, undo/redo, stable canvas and mobile. Stable pixels changed:',changed,'Evidence:',output);
 }finally{await browser.close();}

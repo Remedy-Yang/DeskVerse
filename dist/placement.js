@@ -63,7 +63,7 @@ function footprint(root){
  root.updateWorldMatrix(true,true);const points=[],point=new THREE.Vector3();let minY=Infinity,maxY=-Infinity;
  // 逐部件变换局部包围盒角点，保留旋转、非均匀缩放和剪切；凸包会保守填满凹形及部件间空隙，并非精确接触检测。
  root.traverse(mesh=>{
-  if(!mesh.isMesh||!mesh.geometry)return;
+  if(!mesh.isMesh||!mesh.geometry||mesh.userData.renderOnly)return;
   if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
   const box=mesh.geometry.boundingBox;if(!box||!finiteBox(box))return;
   for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){

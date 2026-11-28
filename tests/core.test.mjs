@@ -17,6 +17,12 @@ test('Scene bytes follow active records and count shared model parts once',()=>{
 });
 test('Normalize translated model: bottom center pivot and maximum dimension in cm',()=>{const r=record(),b=boundsOf(r.root);near(b.min.y,0);near(b.getCenter(new T.Vector3()).x,0);near(b.getCenter(new T.Vector3()).z,0);assert.deepEqual(getDimensions(r).toArray(),[20,40,60]);});
 test('Ground after arbitrary rotation and nonuniform scale, without changing X/Z',()=>{const r=record();r.root.position.set(12,70,-8);r.root.rotation.set(.7,1.2,-.4);r.root.scale.set(8,13,4);placeOnSurface(r.root,75);near(boundsOf(r.root).min.y,75);near(r.root.position.x,12);near(r.root.position.z,-8);placeOnSurface(r.root,75);near(boundsOf(r.root).min.y,75);});
+test('Grounding and exported bounds exclude hidden render-only geometry',()=>{
+ const r=record(),overlay=new T.Group();overlay.visible=false;overlay.userData.renderOnly=true;
+ overlay.add(new T.Mesh(new T.BoxGeometry(200,200,200)));r.root.add(overlay);
+ r.root.rotation.x=Math.PI/2;placeOnSurface(r.root,0);
+ near(r.root.position.y,30);near(recordState(r).worldBoundsCm.max[1],60);
+});
 test('Uniform size calibration preserves proportions',()=>{const r=record();setDimension(r,'x',40,true);assert.deepEqual(getDimensions(r).toArray(),[40,80,120]);});
 test('Independent dimension calibration changes one local dimension',()=>{const r=record();setDimension(r,'y',15,false);assert.deepEqual(getDimensions(r).toArray(),[20,15,60]);});
 test('Product size variants apply exact dimensions without partial invalid updates',()=>{const r=record();setDimensions(r,[7.1,22.3,7.1]);assert.deepEqual(getDimensions(r).toArray(),[7.1,22.3,7.1]);assert.throws(()=>setDimensions(r,[8,31.5,Infinity]));assert.deepEqual(getDimensions(r).toArray(),[7.1,22.3,7.1]);});

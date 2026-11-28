@@ -37,7 +37,12 @@ export function normalizeModel(model, targetSize) {
   root.updateMatrixWorld(true);
   return {root,baseSize:size};
 }
-export function boundsOf(root) {root.updateMatrixWorld(true);return new THREE.Box3().setFromObject(root,true);}
+class PhysicalBounds extends THREE.Box3 {
+  expandByObject(object, precise) {
+    return object.userData.renderOnly?this:super.expandByObject(object,precise);
+  }
+}
+export function boundsOf(root) {root.updateMatrixWorld(true);return new PhysicalBounds().setFromObject(root,true);}
 export function placeOnSurface(root, height=0) {
   const box=boundsOf(root);
   if(!box.isEmpty()) root.position.y+=height-box.min.y;

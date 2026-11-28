@@ -8,12 +8,13 @@ const panelWidth = panel.right - panel.left;
 const panelHeight = panel.top - panel.bottom;
 
 function createScreen(model) {
-  // 给平面贴图腾出空间，同时保留原始网格供默认壁纸使用。
+  // 原始网格用于拾取和物理测量，只有渲染副本会为贴图压平。
   const screenMeshes = [];
+  const worldToModel = model.matrixWorld.clone().invert();
   model.traverse(mesh => {
     if (!mesh.isMesh) return;
     const positions = mesh.geometry.getAttribute('position');
-    const localToModel = new THREE.Matrix4().multiplyMatrices(model.matrixWorld.clone().invert(), mesh.matrixWorld);
+    const localToModel = new THREE.Matrix4().multiplyMatrices(worldToModel, mesh.matrixWorld);
     const modelToLocal = localToModel.clone().invert();
     const point = new THREE.Vector3();
     let geometry;
@@ -27,9 +28,17 @@ function createScreen(model) {
     }
     if (!geometry) return;
     geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    screenMeshes.push({mesh, original: mesh.geometry, flattened: geometry});
+    const visual = mesh.clone(false);
+    visual.geometry = geometry;
+    visual.userData.renderOnly = true;
+    visual.userData.noCollision = true;
+    visual.raycast = () => {};
+    screenMeshes.push({mesh, visual, originalVisible: mesh.visible});
   });
+  for (const {mesh, visual} of screenMeshes) {
+    visual.visible = false;
+    mesh.parent.add(visual);
+  }
 
   const screen = new THREE.Group();
   screen.name = 'deskverse-monitor-screen';
@@ -39,6 +48,7 @@ function createScreen(model) {
   picture.position.z = .002;
   for (const mesh of [backing, picture]) {
     mesh.userData.noCollision = true;
+    mesh.userData.renderOnly = true;
     mesh.raycast = () => {};
   }
   screen.visible = false;
@@ -48,8 +58,9 @@ function createScreen(model) {
     setTexture(texture, aspect) {
       const visible = Boolean(texture);
       if (screen.visible !== visible) {
-        for (const {mesh, original, flattened} of screenMeshes) {
-          mesh.geometry = visible ? flattened : original;
+        for (const {mesh, visual, originalVisible} of screenMeshes) {
+          mesh.visible = !visible && originalVisible;
+          visual.visible = visible && originalVisible;
         }
       }
       picture.material.map = texture;
@@ -60,21 +71,35 @@ function createScreen(model) {
       }
       screen.visible = visible;
     },
+    dispose() {
+      for (const {mesh, visual, originalVisible} of screenMeshes) {
+        mesh.visible = originalVisible;
+        visual.removeFromParent();
+        visual.geometry.dispose();
+      }
+      screen.removeFromParent();
+      for (const mesh of [backing, picture]) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
+    },
   };
 }
 
-function waitForMedia(media, src, event, message) {
+function waitForMedia(media, src, event, message, signal) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(failed, 12000);
     function cleanup() {
       clearTimeout(timer);
       media.removeEventListener(event, ready);
       media.removeEventListener('error', failed);
+      signal.removeEventListener('abort', failed);
     }
     function ready() {cleanup(); resolve();}
     function failed() {cleanup(); reject(new Error(message));}
     media.addEventListener(event, ready);
     media.addEventListener('error', failed);
+    signal.addEventListener('abort', failed);
     media.src = src;
   });
 }
@@ -90,7 +115,7 @@ function releaseMedia(media) {
   if (media.objectUrl) URL.revokeObjectURL(media.src);
 }
 
-async function prepareMedia(media) {
+async function prepareMedia(media, signal) {
   if (media.kind === 'video') {
     const video = document.createElement('video');
     media.video = video;
@@ -99,13 +124,13 @@ async function prepareMedia(media) {
     video.playsInline = true;
     video.preload = 'auto';
     const message = '无法读取视频，请试用 H.264 编码的 MP4。';
-    await waitForMedia(video, media.src, 'loadeddata', message);
+    await waitForMedia(video, media.src, 'loadeddata', message, signal);
     if (!video.videoWidth || !video.videoHeight) throw new Error(message);
     media.aspect = video.videoWidth / video.videoHeight;
     media.texture = new THREE.VideoTexture(video);
   } else {
     const image = new Image();
-    await waitForMedia(image, media.src, 'load', '无法读取照片，请选择 JPG、PNG 或 WebP 图片。');
+    await waitForMedia(image, media.src, 'load', '无法读取照片，请选择 JPG、PNG 或 WebP 图片。', signal);
     media.aspect = image.naturalWidth / image.naturalHeight;
     media.texture = new THREE.Texture(image);
     media.texture.needsUpdate = true;
@@ -113,112 +138,203 @@ async function prepareMedia(media) {
   media.texture.colorSpace = THREE.SRGBColorSpace;
 }
 
-export function createMonitorVideo(model, root, onChange) {
-  root.updateMatrixWorld(true);
-  const screen = createScreen(model);
+function createPlayer(updateScreen, onChange, initial) {
   let current = null;
-  let loading = false;
+  let pending = null;
+  let active = false;
   let error = '';
   let wantsPlayback = true;
+  let seed = initial;
+  const notify = () => {if (active) onChange();};
 
-  async function playIfVisible() {
+  async function play() {
     const video = current?.video;
-    if (!video || !root.parent || !wantsPlayback) return;
+    if (!active || !wantsPlayback || !video?.paused || video.error) return;
     try {
       await video.play();
     } catch {
-      if (current?.video === video && root.parent && wantsPlayback && video.paused) {
+      if (current?.video === video && active && wantsPlayback && video.paused && !video.error) {
         error = '浏览器未能开始播放，请点击「播放」。';
-        onChange();
+        notify();
       }
     }
   }
 
-  function showMedia(next) {
+  function show(next, playback) {
     const previous = current;
     current = next;
-    screen.setTexture(next.texture ?? null, next.aspect);
+    if (active) updateScreen(next);
     releaseMedia(previous);
-    if (next.video) {
-      wantsPlayback = true;
-      for (const event of ['playing', 'pause', 'timeupdate', 'volumechange']) {
-        next.video.addEventListener(event, () => {
-          if (current === next && root.parent) onChange();
-        });
-      }
-      void playIfVisible();
+    const video = next.video;
+    if (!video) return;
+    wantsPlayback = playback?.wantsPlayback ?? true;
+    if (playback) {
+      video.currentTime = playback.time;
+      video.muted = playback.muted;
     }
+    next.workspacePauses = 0;
+    for (const event of ['playing', 'pause', 'timeupdate', 'volumechange', 'error']) {
+      video.addEventListener(event, () => {
+        if (current !== next) return;
+        if (event === 'playing' && active && !video.paused) {
+          wantsPlayback = true;
+          if (!pending) error = '';
+        } else if (event === 'pause') {
+          if (next.workspacePauses) next.workspacePauses--;
+          else if (video.paused) wantsPlayback = false;
+        } else if (event === 'error') {
+          wantsPlayback = false;
+          error = '视频播放失败，请重新选择视频或切换屏幕内容。';
+        }
+        notify();
+      });
+    }
+    void play();
   }
 
-  async function loadMedia(source) {
-    if (loading) return;
-    loading = true;
+  async function load(source, playback) {
+    if (pending) return;
+    if (source.kind === 'wallpaper') {
+      seed = null;
+      show(wallpaper);
+      return;
+    }
+    const controller = pending = new AbortController();
     error = '';
-    onChange();
-    const next = {...source};
+    notify();
+    const next = {...source, source};
     try {
-      await prepareMedia(next);
-      showMedia(next);
+      if (source.file) {
+        next.src = URL.createObjectURL(source.file);
+        next.objectUrl = true;
+      }
+      await prepareMedia(next, controller.signal);
+      if (controller.signal.aborted) releaseMedia(next);
+      else show(next, playback);
     } catch (failure) {
       releaseMedia(next);
-      error = failure.message;
+      if (!controller.signal.aborted) error = failure.message;
     } finally {
-      loading = false;
-      onChange();
+      if (seed === playback) seed = null;
+      pending = null;
+      notify();
     }
   }
 
-  // 被撤销、删除或切换到另一方案时暂停音画，重新进入方案时恢复播放意图。
+  return {
+    setActive(value) {
+      active = value;
+      if (!active) {
+        if (current?.video && !current.video.paused) {
+          current.workspacePauses++;
+          current.video.pause();
+        }
+        return;
+      }
+      updateScreen(current);
+      if (!current && !error && !pending) {
+        void load(seed?.source ?? defaultClip, seed);
+      } else {
+        void play();
+      }
+      notify();
+    },
+    copyState() {
+      if (!current) return seed;
+      return {source: current.source ?? wallpaper, time: current.video?.currentTime ?? 0,
+        muted: current.video?.muted ?? true, wantsPlayback};
+    },
+    dispose() {
+      active = false;
+      pending?.abort();
+      const previous = current;
+      current = null;
+      releaseMedia(previous);
+    },
+    get state() {
+      const video = current?.video;
+      return {
+        kind: current?.kind, name: current?.name || defaultClip.name,
+        time: video?.currentTime ?? 0, playing: !!video && !video.error && !video.paused,
+        muted: video?.muted ?? true, isDemo: current?.source === defaultClip,
+        failed: !!video?.error, loading: !!pending, error,
+      };
+    },
+    toggle() {
+      const video = current?.video;
+      if (!video || video.error) return;
+      error = '';
+      wantsPlayback = video.paused;
+      if (wantsPlayback) void play();
+      else video.pause();
+      notify();
+    },
+    toggleSound() {
+      const video = current?.video;
+      if (!video || video.error) return;
+      error = '';
+      // 原声和屏幕贴图使用同一个播放器，共享进度和暂停状态。
+      video.muted = !video.muted;
+      void play();
+      notify();
+    },
+    choose(file, kind) {
+      if (file) void load({kind, file, name: file.name});
+    },
+    showWallpaper() {
+      if (pending || current === wallpaper) return;
+      error = '';
+      show(wallpaper);
+      notify();
+    },
+    showDemo() {
+      if (current?.source !== defaultClip || current.video.error) void load(defaultClip);
+    },
+  };
+}
+
+export function createMonitorVideo(model, root, getWorkspace, onChange) {
+  let screen;
+  let active = null;
+  let scheduled = false;
+  const players = new Map();
+  const create = initial => createPlayer(media => screen.setTexture(media?.texture ?? null, media?.aspect), onChange, initial);
+
+  // 撤销会在同一轮内重新挂接对象，只在实际离开当前方案时暂停。
   function syncVisibility() {
+    if (scheduled) return;
+    scheduled = true;
     queueMicrotask(() => {
-      if (!root.parent) current?.video?.pause();
-      else if (current) void playIfVisible();
-      else if (!error) void loadMedia(defaultClip);
+      scheduled = false;
+      const workspace = root.parent ? getWorkspace() : null;
+      if (workspace === active) return;
+      players.get(active)?.setActive(false);
+      active = workspace;
+      if (active) {
+        if (!screen) {
+          root.updateMatrixWorld(true);
+          screen = createScreen(model);
+        }
+        if (!players.has(active)) players.set(active, create());
+        players.get(active).setActive(true);
+      }
     });
   }
   root.addEventListener('added', syncVisibility);
   root.addEventListener('removed', syncVisibility);
 
   return {
-    get state() {
-      const video = current?.video;
-      return {
-        kind: current?.kind, name: current?.name || defaultClip.name,
-        time: video?.currentTime ?? 0, playing: !!video && !video.paused,
-        muted: video?.muted ?? true, isDemo: current?.src === defaultClip.src,
-        loading, error,
-      };
-    },
-    toggle() {
-      const video = current?.video;
-      if (!video || loading) return;
-      error = '';
-      wantsPlayback = video.paused;
-      if (wantsPlayback) void playIfVisible();
-      else video.pause();
-      onChange();
-    },
-    toggleSound() {
-      const video = current?.video;
-      if (!video || loading) return;
-      error = '';
-      // 原声由用于屏幕贴图的同一个 video 播放，音画共享进度和暂停状态。
-      video.muted = !video.muted;
-      if (wantsPlayback && video.paused) void playIfVisible();
-      onChange();
-    },
-    choose(file, kind) {
-      if (!file || loading) return;
-      void loadMedia({kind, src: URL.createObjectURL(file), name: file.name, objectUrl: true});
-    },
-    showWallpaper() {
-      if (loading || current === wallpaper) return;
-      error = '';
-      showMedia(wallpaper);
-      onChange();
-    },
-    showDemo() {
-      if (current?.src !== defaultClip.src) void loadMedia(defaultClip);
+    get player() {return root.parent && players.get(getWorkspace());},
+    has(workspace) {return players.has(workspace);},
+    copy(from, to) {players.set(to, create(players.get(from)?.copyState()));},
+    forget(workspace) {
+      players.get(workspace)?.dispose();
+      players.delete(workspace);
+      if (active === workspace) active = null;
+      if (players.size) return false;
+      screen?.dispose();
+      screen = undefined;
+      return true;
     },
   };
 }
@@ -272,10 +388,10 @@ export function bindMonitorVideoPanel() {
       const soundText = state.muted ? '开启声音' : '静音';
       if (toggle.textContent !== toggleText) toggle.textContent = toggleText;
       if (sound.textContent !== soundText) sound.textContent = soundText;
-      for (const control of [toggle, sound, chooseVideo, choosePhoto, wallpaperButton, demo]) {
-        control.disabled = state.loading || (control === wallpaperButton && state.kind === 'wallpaper');
-      }
-      demo.hidden = state.isDemo;
+      toggle.disabled = sound.disabled = state.failed;
+      chooseVideo.disabled = choosePhoto.disabled = demo.disabled = state.loading;
+      wallpaperButton.disabled = state.loading || state.kind === 'wallpaper';
+      demo.hidden = state.isDemo && !state.failed;
       const message = state.error || (state.loading ? '正在载入屏幕内容…' : '');
       if (status.textContent !== message) status.textContent = message;
       status.hidden = !message;
