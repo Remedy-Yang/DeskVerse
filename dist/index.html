@@ -77,13 +77,18 @@
     <div id="inspector" hidden>
       <div class="selected-card"><span class="selected-icon" data-icon="cube"></span><div><strong id="selected-name"></strong><span id="selected-meta"></span></div><span class="selected-dot"></span></div>
       <section id="monitor-video" class="property-section monitor-video" aria-labelledby="monitor-video-heading" hidden>
-        <div class="property-heading"><h3 id="monitor-video-heading">显示器视频</h3><span id="monitor-video-time" aria-label="播放进度">00:00</span></div>
+        <div class="property-heading"><h3 id="monitor-video-heading">显示器屏幕</h3><span id="monitor-video-time" aria-label="播放进度">00:00</span></div>
         <p id="monitor-video-name" class="monitor-video-name">DeskVerse 演示片</p>
         <div class="monitor-video-actions">
-          <button type="button" class="button subtle" id="monitor-video-toggle" disabled>播放</button>
-          <button type="button" class="button subtle" id="monitor-video-choose">换视频</button>
+          <button type="button" class="button subtle" id="monitor-video-toggle" hidden>播放</button>
+          <button type="button" class="button subtle" id="monitor-video-sound" hidden>开启声音</button>
+          <button type="button" class="button subtle" id="monitor-video-choose">选择视频</button>
+          <button type="button" class="button subtle" id="monitor-photo-choose">选择照片</button>
+          <button type="button" class="button subtle" id="monitor-wallpaper">默认壁纸</button>
+          <button type="button" class="button subtle" id="monitor-demo-video" hidden>演示视频</button>
         </div>
         <input id="monitor-video-file" type="file" accept="video/*,.mp4,.webm" hidden>
+        <input id="monitor-photo-file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
         <p class="monitor-video-status" id="monitor-video-status" role="status" hidden></p>
       </section>
       <div class="property-section"><div class="property-heading"><h3>位置</h3><span>cm</span></div><div class="input-row" id="position-fields"><label><span class="axis-x">X</span><input type="number" id="px" step="1" aria-label="X 位置，厘米"></label><label><span class="axis-y">Y</span><input type="number" id="py" step="1" aria-label="Y 位置，厘米"></label><label><span class="axis-z">Z</span><input type="number" id="pz" step="1" aria-label="Z 位置，厘米"></label></div><label class="switch-row"><span>贴合表面 <small>可选，调整高度会自动解除</small></span><input id="grounded" type="checkbox" role="switch"><span class="switch"></span></label></div>

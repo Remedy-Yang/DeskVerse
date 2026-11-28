@@ -978,6 +978,5 @@ body[data-scene-tone="dark"] .optical-scale { color: #c1cad6; text-shadow: 0 1px
 }
 
 .monitor-video-name,.monitor-video-status{margin:0 0 8px;font-size:12px;overflow-wrap:anywhere}
-.monitor-video-actions{display:flex;flex-wrap:wrap;gap:6px}
-.monitor-video-actions .button{flex:1 0 auto}
+.monitor-video-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .monitor-video-status{margin:8px 0 0}
