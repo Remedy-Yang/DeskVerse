@@ -28,6 +28,8 @@ const browser=await chromium.launch({channel:'chrome',headless:true});
 let submissions=0,historyReads=0,localLookups=0;
 const jobs=new Map(),polls=new Map(),consoleErrors=[];
 const reusedId='00000000-0000-4000-8000-000000000123';let requestId,recoveryLookups=0;
+const failedId='00000000-0000-4000-8000-000000000456',inFlightId='00000000-0000-4000-8000-000000000789';
+let retryLookupId=null,failLookup=false;
 let failNextConfig=false;
 let releaseRecovery;
 let recoveryGate=new Promise(resolve=>{releaseRecovery=resolve;});
@@ -52,11 +54,17 @@ try{
     localLookups++;assert.equal('confirmed' in payload,false);
     if(payload.images[0]===expectedImages[1]){
      assert.deepEqual(payload.images,[...expectedImages].reverse());
-     return route.fulfill({status:202,json:{id:'00000000-0000-4000-8000-000000000456',name:'失败任务',status:'failed',imageCount:2,consumed:.5,error:'GLB 超限'}});
+     if(configured)retryLookupId=payload.id;
+     return route.fulfill({status:202,json:configured?{id:inFlightId,name:'在途任务',status:'downloading',imageCount:2,consumed:.5}:{id:failedId,name:'失败任务',status:'failed',imageCount:2,consumed:.5,error:'GLB 超限'}});
     }
     assert.deepEqual(payload.images,expectedImages);
     const existing=jobs.get(reusedId);
     return existing?route.fulfill({status:202,json:existing}):route.fulfill({status:404,json:{error:'未找到与所选照片内容和顺序一致的本机任务。'}});
+   }
+   if(retryLookupId){
+    assert.equal(configured,true);assert.equal(payload.confirmed,true);assert.deepEqual(payload.images,[...expectedImages].reverse());
+    assert.notEqual(payload.id,retryLookupId);assert.notEqual(payload.id,inFlightId);submissions++;
+    return route.fulfill({status:202,json:{id:payload.id,name:'重新生成的模型',status:'ready',imageCount:2,modelUrl:'/assets/demo-lamp.glb'}});
    }
    assert.deepEqual(payload.images,expectedImages);assert.equal(configured,true);submissions++;assert.equal(payload.confirmed,true);
    if(submissions===3){
@@ -67,6 +75,7 @@ try{
   }
   if(path.includes('/jobs/')){
    const id=path.split('/').at(-1);
+   if(id===inFlightId)return route.fulfill({json:{id,name:'在途任务',status:failLookup?'failed':'downloading',imageCount:2,consumed:.5,error:failLookup?'GLB 超限':''}});
    if(id===requestId){
     if(++recoveryLookups===1)return route.fulfill({status:404,json:{error:'暂未找到任务'}});
     await recoveryGate;
@@ -184,13 +193,19 @@ try{
  await page.waitForFunction(()=>document.getElementById('generation-key').value==='');
  assert.equal(submissions,3);assert.equal(keySaves,1);
  // 重新打开后先读到可用密钥；代理随后拒绝它，不刷新已打开的对话框。
+ configured=false;
  await reload();
  await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
  assert.equal(await page.locator('.generation-job').count(),0);
+ assert.match(await page.locator('#generation-config').textContent(),/没有可用的 Rodin 密钥/);
+ configured=true;
+ const configResponse=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/generation/config'&&response.request().method()==='GET');
  await page.locator('#photo-open').click();
+ assert.equal((await (await configResponse).json()).configured,true);
  await page.waitForFunction(()=>document.getElementById('generation-config').textContent.includes('自定义密钥已启用'));
  configured=false;
  await page.locator('#photo-input').setInputFiles([secondPhoto,firstPhoto]);
+ assert.equal(await page.locator('#photo-consent').isVisible(),true);
  await lookup.click();
  await page.locator('#photo-error').waitFor({state:'visible'});
  assert.match(await page.locator('#photo-error').innerText(),/GLB 超限/);
@@ -204,6 +219,23 @@ try{
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
  assert.equal(await page.locator('.generation-job a').getAttribute('download'),'DeskVerse-'+reusedId+'.glb');
  assert.equal(submissions,3);assert.equal(localLookups,3);
+ // 查到的在途任务失败后，不重选照片即可显式提交，且不能复用查找编号。
+ configured=true;
+ await page.locator('#photo-open').click();
+ await page.locator('[data-remove-photo="0"]').click();
+ await page.locator('[data-remove-photo="0"]').click();
+ await page.locator('#photo-input').setInputFiles([secondPhoto,firstPhoto]);
+ await lookup.click();
+ await page.locator('#photo-dialog').waitFor({state:'hidden'});
+ await page.locator('#photo-open').click();
+ await page.locator('#photo-consent').check();
+ assert.equal(await page.locator('#photo-submit').isDisabled(),true);
+ failLookup=true;
+ await page.waitForFunction(()=>!document.getElementById('photo-submit').disabled);
+ assert.equal(submissions,3);
+ await page.locator('#photo-submit').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===5);
+ assert.equal(submissions,4);
  leavingPage=true;
  await page.close();
  const mobile=await context.newPage();await mobile.setViewportSize({width:390,height:844});mobile.on('pageerror',error=>consoleErrors.push(error.message));
@@ -214,9 +246,9 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,3);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
+ assert.equal(submissions,4);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
- console.log('Photo UI verified: multi-photo limits, session key and consent, ordered payload, polling, auto/manual import, byte-exact download, and consent-free local lookup after key rejection while the dialog stays open.');
+ console.log('Photo UI verified: multi-photo limits, consent, polling, import/download, stale configuration lookup, and explicit retry after a looked-up task fails.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
 }catch(error){
  releaseRecovery();

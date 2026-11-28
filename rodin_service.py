@@ -376,7 +376,7 @@ class RodinService:
             key_generation = self.key_generation
             self.refreshing.add(job_id)
         try:
-            rejected = False
+            rejection = None
             checked = time.time()
             try:
                 if job['status'] != 'downloading':
@@ -408,20 +408,19 @@ class RodinService:
                     temporary.write_bytes(model)
                     temporary.replace(path)
                     job.update(status='ready', error='')
+            except RejectedKey as error:
+                rejection = str(error)
             except (ServiceError, HTTPException) as error:
-                rejected = isinstance(error, RejectedKey)
                 job['error'] = str(error) if isinstance(error, ServiceError) else '连接中断，将稍后重试查询或下载。'
                 if isinstance(error, ServiceError) and error.status == 413:
                     job['status'] = 'failed'
             except OSError:
                 job['error'] = '无法保存模型，请检查磁盘剩余空间后重试下载。'
             with self.lock:
-                if rejected and self.key_generation != key_generation:
-                    # 保留已确认的任务进度，不记录过期错误或推迟新密钥的重试。
-                    job['error'] = ''
-                else:
+                if rejection is None or self.key_generation == key_generation:
                     job['checked'] = checked
-                    if rejected:
+                    if rejection is not None:
+                        job['error'] = rejection
                         self.key_rejected = True
                 self.save(job)
                 return self.public(job)

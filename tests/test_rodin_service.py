@@ -400,6 +400,28 @@ class ServiceTests(unittest.TestCase):
             provider.assert_called_once_with('test-only-key', 'download', {'task_uuid': SUBMISSION['uuid']})
         self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
 
+    def test_stale_download_auth_rejection_preserves_disk_error(self):
+        job_id = self.submitted()
+        result = {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]}, result]), \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'), \
+             patch('rodin_service.Path.write_bytes', side_effect=OSError('disk full')):
+            failed = self.service.refresh(job_id)
+        self.assertEqual(failed['status'], 'downloading')
+        self.assertIn('磁盘剩余空间', failed['error'])
+
+        def old_download(_key, action, _payload):
+            self.assertEqual(action, 'download')
+            self.service.set_api_key('test-only-key')
+            raise RejectedKey('旧请求被拒', 502)
+
+        with patch('rodin_service.time.time', return_value=self.service.load(job_id)['checked'] + 6), \
+             patch('rodin_service.provider_json', side_effect=old_download) as provider:
+            self.service.refresh(job_id)
+            provider.assert_called_once()
+        self.assertEqual(self.service.job_status(job_id)['error'], failed['error'])
+        self.assertTrue(self.service.config()[0])
+
 
     def test_task_subscriptions_are_never_returned_to_browser(self):
         job_id = self.submitted()
