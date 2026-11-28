@@ -287,13 +287,21 @@ class RodinService:
                 if existing['fingerprint'] != fingerprint:
                     raise ServiceError('该任务编号已用于另一组照片。', 409)
                 return self.public(existing)
+            matched = None
             for entry in self.jobs.glob('*.json'):
                 existing = json.loads(entry.read_text(encoding='utf-8'))
-                if existing.get('fingerprint') == fingerprint and existing['status'] not in ('failed',):
-                    temporary = alias.with_suffix('.alias.tmp')
-                    temporary.write_text(existing['id'], encoding='ascii')
-                    temporary.replace(alias)
-                    return self.public(existing)
+                if existing.get('fingerprint') != fingerprint:
+                    continue
+                if existing['status'] != 'failed':
+                    matched = existing
+                    break
+                if reuse_only and (matched is None or existing['created'] > matched['created']):
+                    matched = existing
+            if matched is not None:
+                temporary = alias.with_suffix('.alias.tmp')
+                temporary.write_text(matched['id'], encoding='ascii')
+                temporary.replace(alias)
+                return self.public(matched)
             if reuse_only:
                 raise ServiceError('未找到与所选照片内容和顺序一致的本机任务。', 404)
             if not self.key:
@@ -369,7 +377,7 @@ class RodinService:
             self.refreshing.add(job_id)
         try:
             rejected = False
-            job['checked'] = time.time()
+            checked = time.time()
             try:
                 if job['status'] != 'downloading':
                     response = provider_json(key, 'status', {'subscription_key': job['subscription_key']})
@@ -408,10 +416,13 @@ class RodinService:
             except OSError:
                 job['error'] = '无法保存模型，请检查磁盘剩余空间后重试下载。'
             with self.lock:
-                if rejected:
-                    if self.key_generation != key_generation:
-                        return self.public(self.load(job_id))
-                    self.key_rejected = True
+                if rejected and self.key_generation != key_generation:
+                    # 保留已确认的任务进度，不记录过期错误或推迟新密钥的重试。
+                    job['error'] = ''
+                else:
+                    job['checked'] = checked
+                    if rejected:
+                        self.key_rejected = True
                 self.save(job)
                 return self.public(job)
         finally:

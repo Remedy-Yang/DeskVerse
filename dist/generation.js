@@ -8,7 +8,7 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
  const photos=[];
  const jobs=new Map(),autoImport=new Set(),importing=new Set();
  const pendingSubmissions=new Map(),categoryOrder=new Map();let submissionOrder=0;
- const dialog=$('photo-dialog'),submit=$('photo-submit');
+ const dialog=$('photo-dialog'),submit=$('photo-submit'),lookup=$('photo-lookup');
  const category=$('photo-category');category.replaceChildren(new Option('自动','auto'),...REFERENCE_PROFILES.map(profile=>new Option(profile.name,profile.id)));
  function updateReference(){const profile=profileFor(category.value==='auto'?inferCategory($('photo-name').value):category.value);$('photo-reference-size').textContent=profile.name+' · '+referenceLabel(profile.sizes[profile.defaultIndex][1])+'（参考）';}
  category.onchange=updateReference;updateReference();
@@ -20,11 +20,13 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   }catch(error){if(error.name==='AbortError')throw new Error('本机服务响应超时。');throw error;}finally{clearTimeout(timeout);}
  }
  function updateSubmit(){
-  const configured=!!config?.configured,submitted=jobs.has(requestId),consent=$('photo-consent');
-  submit.disabled=!config?.csrf||!photos.length||configured&&!consent.checked||!$('photo-name').value.trim()||submitting||savingKey||submitted;
-  $('photo-submit-label').textContent=submitting?(configured?'正在提交…':'正在查找…'):submitted?'该任务已提交':configured?'确认并生成':'查找本机任务';
-  $('photo-consent-row').hidden=!configured;consent.disabled=!configured||submitting;if(!configured)consent.checked=false;
-  $('photo-choose').disabled=submitting;$('photo-name').disabled=submitting;category.disabled=submitting;$('generation-key-save').disabled=!config?.csrf||submitting||savingKey;$('generation-key').disabled=submitting||savingKey;for(const button of $('photo-previews').querySelectorAll('button'))button.disabled=submitting;
+  const configured=!!config?.configured,submitted=jobs.has(requestId),consent=$('photo-consent'),busy=!!submitting;
+  lookup.disabled=!config?.csrf||!photos.length||busy||savingKey||submitted;
+  submit.disabled=lookup.disabled||!configured||!consent.checked||!$('photo-name').value.trim();
+  lookup.textContent=submitting==='lookup'?'正在查找…':'查找本机任务';
+  $('photo-submit-label').textContent=submitting==='generate'?'正在提交…':submitted?'该任务已提交':'确认并生成';
+  $('photo-consent-row').hidden=!configured;consent.disabled=!configured||busy;if(!configured)consent.checked=false;
+  $('photo-choose').disabled=busy;$('photo-name').disabled=busy;category.disabled=busy;$('generation-key-save').disabled=!config?.csrf||busy||savingKey;$('generation-key').disabled=busy||savingKey;for(const button of $('photo-previews').querySelectorAll('button'))button.disabled=busy;
  }
  function showError(message){$('photo-error').textContent=message;$('photo-error').hidden=!message;}
  function renderPhotos(){
@@ -142,16 +144,20 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   photos.push(...files.map(file=>({file,url:URL.createObjectURL(file)})));selectionChanged();
  };
  $('photo-name').oninput=()=>{updateSubmit();updateReference();};$('photo-consent').onchange=updateSubmit;
- $('photo-form').onsubmit=async event=>{
-  event.preventDefault();if(submit.disabled)return;
-  submitting=true;updateSubmit();showError('');
-  const id=requestId,csrf=config.csrf,reuseOnly=!config.configured,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder;let sent=false;
+ $('photo-form').onsubmit=event=>{event.preventDefault();return submitPhotos(false);};
+ lookup.onclick=()=>submitPhotos(true);
+ async function submitPhotos(reuseOnly){
+  if((reuseOnly?lookup:submit).disabled)return;
+  submitting=reuseOnly?'lookup':'generate';updateSubmit();showError('');
+  // 查找失败记录时，不把其别名绑定到后续可能付费的新请求。
+  const id=reuseOnly?crypto.randomUUID():requestId,csrf=config.csrf,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder;let sent=false;
   try{
    const images=[];for(const {file} of photos)images.push(await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('照片读取失败。'));reader.readAsDataURL(file);}));
    const options={method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':csrf},body:JSON.stringify({id,name,images,...(reuseOnly?{reuseOnly:true}:{confirmed:true})})};
    sent=true;const job=await api('jobs',options);
    pendingSubmissions.delete(job.id);
-   requestId=job.id;applySubmittedCategory(job.id,categoryId,order);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);renderJobs();
+   if(!reuseOnly||job.status!=='failed')requestId=job.id;
+   applySubmittedCategory(job.id,categoryId,order);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);renderJobs();
    showSubmissionResult(job,reuseOnly);if(job.status==='ready')await importJob(job);
    // 同一组照片不自动创建新编号，重复点击只查询已有任务，避免重复扣费。
   }catch(error){
@@ -164,7 +170,7 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
    }else{showError(error.message);if(!reuseOnly&&error.status===503)await loadConfig();}
   }
   finally{submitting=false;updateSubmit();}
- };
+ }
  window.addEventListener('deskverse:change',()=>{
   for(const id of jobs.keys())if(placedJobs.get(id)!==isInScene(id)){renderJobs();break;}
  });

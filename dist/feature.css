@@ -622,7 +622,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
 .generation-consent[hidden] { display: none; }
 .generation-consent input { width: 15px; height: 15px; flex: none; margin: 2px 0 0; accent-color: var(--accent); }
 .photo-error { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-line,#dbb8a6); border-radius: 8px; background: var(--danger-soft,#f7e6da); color: var(--danger); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
-.photo-dialog-actions { display: flex; justify-content: flex-end; min-height: 36px; margin-top: 18px; }
+.photo-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-height: 36px; margin-top: 18px; }
 .photo-dialog .button { min-height: 36px; padding: 8px 15px; font-size: 11px; }
 
 /* 浮层随侧栏布局收拢，不改变画布的占位尺寸。 */

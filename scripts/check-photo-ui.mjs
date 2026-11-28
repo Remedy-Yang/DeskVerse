@@ -47,13 +47,18 @@ try{
   }
   if(path.endsWith('/jobs')&&request.method()==='GET'){historyReads++;return route.fulfill({json:{jobs:[...jobs.values()]}});}
   if(path.endsWith('/jobs')&&request.method()==='POST'){
-   const payload=request.postDataJSON();assert.equal('image' in payload,false);assert.deepEqual(payload.images,expectedImages);assert.equal(request.headers()['x-deskverse-token'],'mock-only');
+   const payload=request.postDataJSON();assert.equal('image' in payload,false);assert.equal(request.headers()['x-deskverse-token'],'mock-only');
    if(payload.reuseOnly===true){
     localLookups++;assert.equal('confirmed' in payload,false);
+    if(payload.images[0]===expectedImages[1]){
+     assert.deepEqual(payload.images,[...expectedImages].reverse());
+     return route.fulfill({status:202,json:{id:'00000000-0000-4000-8000-000000000456',name:'失败任务',status:'failed',imageCount:2,consumed:.5,error:'GLB 超限'}});
+    }
+    assert.deepEqual(payload.images,expectedImages);
     const existing=jobs.get(reusedId);
     return existing?route.fulfill({status:202,json:existing}):route.fulfill({status:404,json:{error:'未找到与所选照片内容和顺序一致的本机任务。'}});
    }
-   assert.equal(configured,true);submissions++;assert.equal(payload.confirmed,true);
+   assert.deepEqual(payload.images,expectedImages);assert.equal(configured,true);submissions++;assert.equal(payload.confirmed,true);
    if(submissions===3){
     const existing=jobs.get(reusedId);existing.status='ready';existing.modelUrl='/assets/demo-lamp.glb';
     return route.fulfill({status:202,json:existing});
@@ -176,18 +181,29 @@ try{
  // 未确认提交的表单取消后不产生调用。
  await page.locator('#photo-open').click();if(!await settings.evaluate(element=>element.open))await settings.locator('summary').click();
  await page.locator('#generation-key').fill('must-clear-on-close');await page.locator('#photo-close').click();
- assert.equal(await page.locator('#generation-key').inputValue(),'');assert.equal(submissions,3);assert.equal(keySaves,1);
- // 模拟密钥被拒后的新页面：不加载历史，主动按原照片找回已下载模型。
- configured=false;
+ await page.waitForFunction(()=>document.getElementById('generation-key').value==='');
+ assert.equal(submissions,3);assert.equal(keySaves,1);
+ // 重新打开后先读到可用密钥；代理随后拒绝它，不刷新已打开的对话框。
  await reload();
  await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
  assert.equal(await page.locator('.generation-job').count(),0);
  await page.locator('#photo-open').click();
+ await page.waitForFunction(()=>document.getElementById('generation-config').textContent.includes('自定义密钥已启用'));
+ configured=false;
+ await page.locator('#photo-input').setInputFiles([secondPhoto,firstPhoto]);
+ await lookup.click();
+ await page.locator('#photo-error').waitFor({state:'visible'});
+ assert.match(await page.locator('#photo-error').innerText(),/GLB 超限/);
+ assert.match(await page.locator('.generation-job').textContent(),/已消耗 0\.5 积分/);
+ await page.locator('[data-remove-photo="0"]').click();
+ await page.locator('[data-remove-photo="0"]').click();
  await page.locator('#photo-input').setInputFiles([firstPhoto,secondPhoto]);
+ assert.equal(await page.locator('#photo-consent').isChecked(),false);
+ assert.equal(await page.locator('#photo-submit').isDisabled(),true);
  await lookup.click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
  assert.equal(await page.locator('.generation-job a').getAttribute('download'),'DeskVerse-'+reusedId+'.glb');
- assert.equal(submissions,3);assert.equal(localLookups,2);
+ assert.equal(submissions,3);assert.equal(localLookups,3);
  leavingPage=true;
  await page.close();
  const mobile=await context.newPage();await mobile.setViewportSize({width:390,height:844});mobile.on('pageerror',error=>consoleErrors.push(error.message));
@@ -200,7 +216,7 @@ try{
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
  assert.equal(submissions,3);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
- console.log('Photo UI verified: multi-photo limits, session key and consent, ordered payload, polling, auto/manual import, byte-exact download, and explicit local reuse after reload with no usable key.');
+ console.log('Photo UI verified: multi-photo limits, session key and consent, ordered payload, polling, auto/manual import, byte-exact download, and consent-free local lookup after key rejection while the dialog stays open.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
 }catch(error){
  releaseRecovery();

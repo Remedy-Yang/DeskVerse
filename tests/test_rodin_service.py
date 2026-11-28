@@ -181,6 +181,27 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(restarted.submit(dict(reuse, id=str(uuid4())))['id'], ready_id)
             provider.assert_not_called()
 
+    def test_local_lookup_returns_failed_details_but_can_reuse_a_later_retry(self):
+        failed_id = self.submitted()
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
+                   {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]), \
+             patch('rodin_service.download_glb', side_effect=ServiceError('GLB 超限', 413)):
+            self.service.refresh(failed_id)
+        lookup = self.payload()
+        del lookup['confirmed']
+        lookup['reuseOnly'] = True
+        with patch('rodin_service.provider_json') as provider:
+            result = self.service.submit(lookup)
+            self.assertEqual((result['id'], result['status'], result['error'], result['consumed']),
+                             (failed_id, 'failed', 'GLB 超限', 0.5))
+            self.assertEqual(self.service.job_status(lookup['id'])['id'], failed_id)
+            provider.assert_not_called()
+        retry_id = self.submitted()
+        self.assertNotEqual(retry_id, failed_id)
+        with patch('rodin_service.provider_json') as provider:
+            self.assertEqual(self.service.submit(dict(lookup, id=str(uuid4())))['id'], retry_id)
+            provider.assert_not_called()
+
     def test_background_updates_job_without_browser_and_unlocks_key(self):
         job_id = self.submitted()
         with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
@@ -306,6 +327,21 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
             provider.assert_called_once_with('test-only-key', 'status', {'subscription_key': 'private-subscription'})
 
+    def test_current_submission_auth_rejection_blocks_new_paid_jobs(self):
+        with patch('rodin_service.build_opener') as opener:
+            open_request = opener.return_value.open
+            open_request.side_effect = HTTPError('https://api.hyper3d.ai/', 401, 'Unauthorized', {}, None)
+            job_id = self.service.submit(self.payload())['id']
+            deadline = time.monotonic() + 3
+            while self.service.job_status(job_id)['status'] == 'submitting' and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(self.service.job_status(job_id)['status'], 'failed')
+            self.assertFalse(self.service.config()[0])
+            with self.assertRaises(ServiceError) as caught:
+                self.service.submit(self.payload([PNG + b'-new']))
+            self.assertEqual(caught.exception.status, 503)
+            open_request.assert_called_once()
+
     def test_late_auth_rejections_do_not_disable_the_reenabled_key(self):
         stale_id = self.submitted()
         reject_id = self.submitted(self.payload([PNG + b'-reject']))
@@ -341,6 +377,28 @@ class ServiceTests(unittest.TestCase):
         with patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
             self.assertEqual(self.service.refresh(stale_id)['status'], 'generating')
             provider.assert_called_once_with('test-only-key', 'status', {'subscription_key': 'private-subscription'})
+
+    def test_stale_download_auth_rejection_preserves_completed_status(self):
+        job_id = self.submitted()
+
+        def old_request(_key, action, _payload):
+            if action == 'status':
+                return {'jobs': [{'status': 'Done'}]}
+            self.assertEqual(action, 'download')
+            self.service.set_api_key('test-only-key')
+            raise RejectedKey('旧请求被拒', 502)
+
+        with patch('rodin_service.provider_json', side_effect=old_request):
+            self.service.refresh(job_id)
+        job = self.service.job_status(job_id)
+        self.assertEqual((job['status'], job['error']), ('downloading', ''))
+        self.assertTrue(self.service.config()[0])
+        result = {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}
+        with patch('rodin_service.provider_json', return_value=result) as provider, \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'):
+            self.assertEqual(self.service.refresh(job_id)['status'], 'ready')
+            provider.assert_called_once_with('test-only-key', 'download', {'task_uuid': SUBMISSION['uuid']})
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
 
 
     def test_task_subscriptions_are_never_returned_to_browser(self):
