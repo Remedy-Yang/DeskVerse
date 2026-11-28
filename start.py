@@ -55,6 +55,9 @@ class Handler(SimpleHTTPRequestHandler):
         target = (root / unquote(path)[len('/models/'):]).resolve()
         if not target.is_relative_to(root) or target.suffix.lower() != '.glb' or not target.is_file():
             raise ServiceError('模型不存在。', 404)
+        self.serve_glb(target)
+
+    def serve_glb(self, target, attachment=False):
         try:
             source = target.open('rb')
         except OSError:
@@ -63,6 +66,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'model/gltf-binary')
             self.send_header('Content-Length', str(target.stat().st_size))
+            if attachment:
+                self.send_header('Content-Disposition', 'attachment; filename="DeskVerse-' + target.name + '"')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.end_headers()
             self.copyfile(source, self.wfile)
@@ -87,14 +92,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.json_response(self.service.refresh(path.rsplit('/', 1)[1]))
             if path.startswith('/api/generation/models/') and path.endswith('.glb'):
                 model = self.service.model_path(path.rsplit('/', 1)[1][:-4])
-                data = model.read_bytes()
-                self.send_response(200)
-                self.send_header('Content-Type', 'model/gltf-binary')
-                self.send_header('Content-Disposition', 'attachment; filename="DeskVerse-' + model.name + '"')
-                self.send_header('Content-Length', str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
-                return
+                return self.serve_glb(model, attachment=True)
             if path.startswith('/api/'):
                 raise ServiceError('接口不存在。', 404)
             super().do_GET()

@@ -395,6 +395,16 @@ class HttpTests(unittest.TestCase):
                 urlopen(Request(self.base + quote('/models/数码外设/键盘.glb'), headers=headers))
             self.assertEqual(caught.exception.code, 403)
 
+    def test_generated_glb_download_preserves_filename_and_bytes(self):
+        model = self.root / 'generated.glb'
+        payload = b'glTF' + bytes(range(256)) * 4096
+        model.write_bytes(payload)
+        with patch.object(RodinService, 'model_path', return_value=model):
+            with urlopen(self.base + '/api/generation/models/' + str(uuid4()) + '.glb') as response:
+                self.assertEqual(response.headers['Content-Length'], str(len(payload)))
+                self.assertEqual(response.headers['Content-Disposition'], 'attachment; filename="DeskVerse-generated.glb"')
+                self.assertEqual(response.read(), payload)
+
 
 if __name__ == '__main__':
     unittest.main()

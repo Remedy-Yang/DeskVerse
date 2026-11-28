@@ -1,4 +1,5 @@
 // 资产库每种物品仅提供一份；原始版本和来源文件仍保留在素材目录。
+export const MODEL_PREVIEW_WIDTH=320,MODEL_PREVIEW_HEIGHT=240;
 function model(id,name,category,directory,targetSize,categoryId='generic',rotationDeg){
  return {id,name,category,path:`/models/${directory}/base_basic_pbr.glb`,options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{})}};
 }
@@ -23,6 +24,7 @@ export const MODEL_ASSETS=[
  {id:'desk-fixed',name:'固定桌柜',category:'家具',path:'/models/01-家具/桌柜/固定资产-桌柜.glb',fixed:true,options:{name:'固定桌柜'}}
 ].map(asset=>({
  ...asset,
+ previewPath:`./assets/model-previews/${asset.id}.webp`,
  sizeLabel:asset.fixed?'默认场景固定资产':asset.options.dimensions?`参考 ${asset.options.dimensions.join(' × ')} cm`:`参考最长边 ${asset.options.targetSize} cm`,
  sizeNote:asset.fixed?'默认场景已提供桌柜，不重复添加。':asset.id==='mattress'?'上铺单人床参考尺寸，非实测；默认放在床板上，可继续校准。':asset.options.dimensions?'采用默认显示器规格参考，非新实测；导入后可校准。':'参考预设，非实测；保持原始比例，导入后可校准尺寸。'
 }));

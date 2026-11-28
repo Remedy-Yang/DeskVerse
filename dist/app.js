@@ -6,7 +6,7 @@ import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 import {KTX2Loader} from 'three/addons/loaders/KTX2Loader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {AXES,MAX_FILE_SIZE,inspectGLB,normalizeModel,boundsOf,placeOnSurface,getDimensions,setDimension,setDimensions,parseSizeChart,estimateSeatHeight,recordState,sceneModelBytes} from './core.js';
+import {AXES,MAX_FILE_SIZE,normalizeModel,boundsOf,cacheStaticBounds,placeOnSurface,getDimensions,setDimension,setDimensions,parseSizeChart,estimateSeatHeight,recordState,sceneModelBytes} from './core.js';
 import {initPhotoGeneration} from './generation.js';
 import {prepareDeskModel,createDrawerSystems,createDoorSystem,extractChair,findStoragePosition,upperBedSurface} from './drawers.js';
 import {colliders,capturePose,applyPose,assessTransform,sceneContact} from './collision.js';
@@ -22,6 +22,8 @@ import {initPanelResize} from './panel-resize.js';
 import {initModelLibrary,MODEL_ASSETS} from './model-library.js';
 import {bindAssetLights} from './asset-lights.js';
 import {createMonitorVideo,bindMonitorVideoPanel} from './monitor-video.js';
+import {releaseModelResources} from './model-resources.js';
+import {fetchModelBuffer,parseModelScene,cloneModelScene,canCloneModelScene} from './model-loading.js';
 const $=id=>document.getElementById(id);
 const MAX_SIZE_CHART_BYTES=20*1024*1024;
 let sizeOcrWorkerPromise=null;
@@ -79,6 +81,17 @@ const viewport=$('viewport');
 const scene=new THREE.Scene();scene.background=new THREE.Color('#eae6df');
 const perspectiveCamera=new THREE.PerspectiveCamera(36,1,1,12000),topCamera=new THREE.OrthographicCamera(-150,150,150,-150,.5,12000);topCamera.up.set(0,0,-1);
 let camera=perspectiveCamera,projection='perspective';
+const renderDialog=$('render-dialog');
+let renderFrame=null;
+function requestRender(){
+ if(renderFrame!==null)return;
+ renderFrame=requestAnimationFrame(()=>{
+  renderFrame=null;
+  if(!renderDialog.open)controls.update();
+  renderer.render(scene,camera);
+ });
+}
+function requestShadow(){sun.shadow.needsUpdate=true;requestRender();}
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,logarithmicDepthBuffer:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
@@ -89,6 +102,7 @@ const pmrem=new THREE.PMREMGenerator(renderer);const room=new RoomEnvironment();
 const hemi=new THREE.HemisphereLight('#fffdf7','#9da6b1',1.35);scene.add(hemi);
 const sun=new THREE.DirectionalLight('#fff1d9',2.45);sun.position.set(-180,250,150);sun.castShadow=true;scene.add(sun.target);
 sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.06;sun.shadow.bias=-.00008;scene.add(sun);
+sun.shadow.autoUpdate=false;
 const fill=new THREE.DirectionalLight('#c9d8ff',.65);fill.position.set(100,80,-100);scene.add(fill);
 const rim=new THREE.DirectionalLight('#fff5e4',.35);rim.position.set(0,100,-180);scene.add(rim);
 const roomPoint=new THREE.PointLight('#ffd3a4',0,500,2);roomPoint.position.set(0,65,55);roomPoint.castShadow=false;scene.add(roomPoint);
@@ -119,6 +133,7 @@ function applyLighting(){
  // 点光按距离平方衰减；世界单位为厘米，需补偿米到厘米的平方倍率。
  roomPoint.color.copy(temperature('#'+preset.point[0]));roomPoint.intensity=preset.point[1]*scale*10000;roomPoint.position.set(...preset.point[2]);
  const shadowBounds=new THREE.Box3(new THREE.Vector3(-130,-76,-90),new THREE.Vector3(130,110,100));scene.traverse(object=>{if(object.userData.recordId&&object.userData.isDesk)shadowBounds.copy(boundsOf(object));});fitDirectionalShadow(sun,shadowBounds);
+ requestRender();
  $('lighting-preset').value=lightingPresetId;$('lighting-intensity').value=String(Math.round(lightingIntensity*100));$('lighting-intensity-value').textContent=Math.round(lightingIntensity*100)+'%';$('lighting-warmth').value=String(lightingWarmth);$('lighting-warmth-value').textContent=lightingWarmth>8?'偏暖':lightingWarmth<-8?'偏冷':'中性';$('lighting-note').textContent=preset.note;
 }
 applyLighting();
@@ -147,15 +162,15 @@ const item=()=>records.get(selectedId);
 const monitorVideoPanel=bindMonitorVideoPanel();
 const monitorRecords=new Set();
 function syncMonitorVideoPanel(){monitorVideoPanel.show(item()?.monitorVideo?.player);}
-const table=()=>activeIds.map(id=>records.get(id)).find(r=>r.role==='table');
+function table(){for(const id of activeIds){const record=records.get(id);if(record.role==='table')return record;}return null;}
 const topY=()=>{const t=table();return t?t.root.position.y+(t.surfaceHeightCm??getDimensions(t).y):0;};
 // 竖屏保留横向视野，避免窄画布裁掉家具；缩放只影响投影，不改场景布局。
-function resize(){const w=viewport.clientWidth,h=viewport.clientHeight,aspect=w/h;renderer.setSize(w,h);perspectiveCamera.aspect=aspect;perspectiveCamera.zoom=Math.min(1,aspect);perspectiveCamera.updateProjectionMatrix();const halfWidth=150*Math.max(1,aspect),halfHeight=150*Math.max(1,1/aspect);Object.assign(topCamera,{left:-halfWidth,right:halfWidth,top:halfHeight,bottom:-halfHeight});topCamera.updateProjectionMatrix();}
+function resize(){const w=viewport.clientWidth,h=viewport.clientHeight,aspect=w/h;renderer.setSize(w,h);perspectiveCamera.aspect=aspect;perspectiveCamera.zoom=Math.min(1,aspect);perspectiveCamera.updateProjectionMatrix();const halfWidth=150*Math.max(1,aspect),halfHeight=150*Math.max(1,1/aspect);Object.assign(topCamera,{left:-halfWidth,right:halfWidth,top:halfHeight,bottom:-halfHeight});topCamera.updateProjectionMatrix();requestRender();}
 new ResizeObserver(resize).observe(viewport);resize();
-function syncDeskView(){deskView.set(table()?.root,projection==='wireframe');}
+function syncDeskView(){deskView.set(table()?.root,projection==='wireframe');requestShadow();}
 function setProjection(next){if(next===projection||planDrag)return;setSeatViewActive(false);controls.enabled=false;projection=next;camera=next==='top'?topCamera:perspectiveCamera;controls=next==='top'?topControls:perspectiveControls;controls.enabled=true;controls.enableRotate=next!=='top';controls.enablePan=true;controls.enableZoom=true;transform.camera=camera;if(next==='top'){const box=table()?boundsOf(table().root):boundsOf(reference),center=box.getCenter(new THREE.Vector3());topCamera.zoom=1;topCamera.position.set(center.x,Math.max(box.max.y+500,500),center.z);topControls.target.set(center.x,topY(),center.z);topCamera.lookAt(topControls.target);topCamera.updateProjectionMatrix();}syncDeskView();controls.update();attach();for(const button of document.querySelectorAll('[data-projection]')){const active=button.dataset.projection===projection;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}$('projection-label').textContent=({top:'正交俯视',perspective:'三维自由',wireframe:'桌柜透视网格'})[projection];$('view-distance-range').setAttribute('aria-label',projection==='top'?'俯视短边取景范围，厘米':'距离桌面，厘米');syncDistanceControl(projection==='top'?300/topCamera.zoom:perspectiveCamera.position.distanceTo(perspectiveControls.target));hideSurfacePreview();}
 for(const button of document.querySelectorAll('[data-projection]'))button.onclick=()=>setProjection(button.dataset.projection);
-function syncDistanceControl(distance){viewDistance=THREE.MathUtils.clamp(Math.round(distance/10)*10,50,600);$('view-distance-range').value=String(viewDistance);$('view-distance-value').textContent=viewDistance+' cm'+(projection==='top'?' · 范围':'');for(const button of document.querySelectorAll('[data-distance]'))button.classList.toggle('active',Math.abs(Number(button.dataset.distance)-viewDistance)<5);}
+function syncDistanceControl(distance){viewDistance=THREE.MathUtils.clamp(Math.round(distance/10)*10,50,600);$('view-distance-range').value=String(viewDistance);$('view-distance-value').textContent=viewDistance+' cm'+(projection==='top'?' · 范围':'');for(const button of document.querySelectorAll('[data-distance]'))button.classList.toggle('active',Math.abs(Number(button.dataset.distance)-viewDistance)<5);requestRender();}
 function setSeatViewActive(value){seatViewActive=value;$('seat-view').classList.toggle('active',value);$('seat-view').setAttribute('aria-pressed',String(value));$('seat-view-label').textContent=value?'退出坐姿视角':'坐在椅子上';$('seat-view').title=value?'退出坐姿视角':'从椅子位置正对桌面，点击可退出';controls.enableRotate=!value&&projection!=='top';controls.enablePan=true;controls.enableZoom=!value;if(value){transform.detach();canvas.style.cursor='grab';$('scene-hint').textContent='坐姿视角：左键拖动左右移动；按住右键拖动平移视角；退出坐姿恢复编辑';}else{perspectiveCamera.fov=36;perspectiveCamera.updateProjectionMatrix();attach();canvas.style.cursor=mode==='drag'?'grab':mode==='place'?'crosshair':'default';$('scene-hint').textContent=(mode==='drag'?'直接拖动沿 XZ 平面移动；中键拖动环绕查看':mode==='translate'?'拖动 X / Y / Z 箭头自由移动；中键拖动环绕查看':mode==='place'?'移动鼠标查看坐标，左键单击放置；中键拖动环绕查看':mode==='rotate'?'拖动彩色圆环旋转物品；中键拖动环绕查看':'拖动手柄缩放；中键拖动环绕查看')+'；按住右键拖动平移视角';}}
 function experienceTarget(){return new THREE.Vector3(0,topY()+12,0);}
 function syncSeatHeight(){const estimate=estimateSeatHeight(Number($('person-height').value)||170,chairHeightRatio);personHeight=estimate.statureCm;chairHeight=estimate.cm;chairHeightRatio=estimate.ratio;$('person-height').value=String(personHeight);const range=$('chair-height-range');range.min=estimate.minCm.toFixed(1);range.max=estimate.maxCm.toFixed(1);range.value=chairHeight.toFixed(1);$('chair-height-value').textContent=chairHeight.toFixed(1)+' cm';$('chair-height-range-note').textContent='调整范围：'+estimate.minCm.toFixed(1)+'–'+estimate.maxCm.toFixed(1)+' cm';}
@@ -190,7 +205,7 @@ function setSeatView(distance=seatDistance){
 function home(){setProjection('perspective');setSeatViewActive(false);camera.fov=36;camera.position.set(174,145,196);controls.target.set(0,2,0);camera.up.set(0,1,0);camera.updateProjectionMatrix();controls.update();syncDistanceControl(camera.position.distanceTo(controls.target));}
 function focus(root){setSeatViewActive(false);const box=root?boundsOf(root):new THREE.Box3().setFromObject(reference);if(box.isEmpty())return;const size=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3());if(projection==='top'){topControls.target.set(c.x,topY(),c.z);topCamera.position.set(c.x,Math.max(box.max.y+500,500),c.z);topCamera.zoom=Math.min((topCamera.right-topCamera.left)/Math.max(size.x,1),(topCamera.top-topCamera.bottom)/Math.max(size.z,1))/1.2;topCamera.lookAt(topControls.target);topCamera.updateProjectionMatrix();topControls.update();syncDistanceControl(300/topCamera.zoom);return;}const radius=Math.max(size.length()/2,1),verticalFov=THREE.MathUtils.degToRad(camera.getEffectiveFOV()),fov=Math.min(verticalFov,2*Math.atan(Math.tan(verticalFov/2)*camera.aspect));const distance=radius/Math.sin(fov/2)*1.15;let dir=camera.position.clone().sub(controls.target).normalize();if(!dir.lengthSq())dir.set(1,1,1).normalize();camera.position.copy(c).addScaledVector(dir,distance);controls.target.copy(c);camera.near=Math.max(.5,distance/1000);camera.far=Math.max(12000,distance*8);camera.updateProjectionMatrix();controls.maxDistance=Math.max(8000,distance*4);controls.update();syncDistanceControl(distance);}
 syncSeatHeight();home();
-function surfaceUpdate(){const t=table();if(t?.locked){t.root.rotation.set(0,0,0);t.root.position.set(0,-(t.surfaceHeightCm??getDimensions(t).y),0);t.root.updateMatrixWorld(true);}reference.visible=!t;const height=topY();origin.position.y=height+.05;floorHeight=-38.9;let floorY=-38.9;if(t){const b=boundsOf(t.root);const footprint=t.surfaceFootprintCm||[b.getSize(new THREE.Vector3()).x,b.getSize(new THREE.Vector3()).z];floorHeight=t.floorHeightCm??b.min.y;floorY=floorHeight-.4;$('surface-name').textContent=t.name;$('surface-size').textContent=footprint[0].toFixed(1)+' × '+footprint[1].toFixed(1)+' cm · 固定桌面';}else{$('surface-name').textContent='参考桌面';$('surface-size').textContent='140 × 75 cm · 辅助平面';}$('import-table-label').textContent=t?'替换当前桌子 GLB':'导入桌子 GLB';floor.position.y=floorY;grid.position.y=floorY+.1;if(shadowDeskId!==(t?.id||null)){shadowDeskId=t?.id||null;applyLighting();}for(const id of activeIds){const r=records.get(id);if(r.role!=='table'&&r.grounded){r.surfaceY??=height;placeOnSurface(r.root,r.surfaceY);}}}
+function surfaceUpdate(){requestShadow();const t=table();if(t?.locked){t.root.rotation.set(0,0,0);t.root.position.set(0,-(t.surfaceHeightCm??getDimensions(t).y),0);t.root.updateMatrixWorld(true);}reference.visible=!t;const height=topY();origin.position.y=height+.05;floorHeight=-38.9;let floorY=-38.9;if(t){const b=boundsOf(t.root);const footprint=t.surfaceFootprintCm||[b.getSize(new THREE.Vector3()).x,b.getSize(new THREE.Vector3()).z];floorHeight=t.floorHeightCm??b.min.y;floorY=floorHeight-.4;$('surface-name').textContent=t.name;$('surface-size').textContent=footprint[0].toFixed(1)+' × '+footprint[1].toFixed(1)+' cm · 固定桌面';}else{$('surface-name').textContent='参考桌面';$('surface-size').textContent='140 × 75 cm · 辅助平面';}$('import-table-label').textContent=t?'替换当前桌子 GLB':'导入桌子 GLB';floor.position.y=floorY;grid.position.y=floorY+.1;if(shadowDeskId!==(t?.id||null)){shadowDeskId=t?.id||null;applyLighting();}for(const id of activeIds){const r=records.get(id);if(r.role!=='table'&&r.grounded){r.surfaceY??=height;placeOnSurface(r.root,r.surfaceY);}}}
 function format(n){return Math.abs(n)<.005?'0':Number(n.toFixed(2)).toString();}
 function formatSize(values){return values.map(n=>Number(n.toFixed(1))).join(' × ')+' cm';}
 function setInput(id,n){$(id).value=format(n);}
@@ -203,9 +218,13 @@ for(const button of document.querySelectorAll('[data-theme-choice]'))button.oncl
 setTheme(themeId);
 function inspector(){updatePlacement();const r=item();$('inspector').hidden=!r;$('empty-inspector').hidden=!!r;if(!r){outline.visible=false;collisionOutline.visible=false;for(const id of ['px','py','pz','rx','ry','rz','dx','dy','dz','uniform','grounded','snap','confirm-size','turn-left','turn-right','reset-rotation','center-object','delete-object'])$(id).disabled=false;return;}const locked=Boolean(r.locked);$('selected-name').textContent=r.name;$('selected-meta').textContent=(locked?'固定资产':r.demo?'内置示例':'导入 GLB')+' · '+(r.bytes/1024/1024).toFixed(2)+' MB';const currentDimensions=getDimensions(r).toArray();for(const axis of AXES){setInput('p'+axis,r.root.position[axis]);setInput('r'+axis,THREE.MathUtils.radToDeg(r.root.rotation[axis]));setInput('d'+axis,currentDimensions[AXES.indexOf(axis)]);}$('initial-size').textContent=formatSize(r.initialDimensionsCm||currentDimensions);$('current-size').textContent=formatSize(currentDimensions);$('grounded').checked=r.grounded;$('size-note').textContent=locked?'固定桌面：位置、旋转、尺寸和删除操作均已锁定。':r.calibrated?'当前尺寸已由你确认。旋转不会改变这里的模型局部尺寸。':r.demo?'内置示例尺寸，仅供操作演示。真实资产请按实物尺寸校准。':'已自动缩放以便观察；请输入实物尺寸，再确认校准。';$('size-note').classList.toggle('confirmed',r.calibrated);$('confirm-size').textContent=r.calibrated?'尺寸已确认':'将当前尺寸标记为已校准';for(const id of ['px','py','pz','rx','ry','rz','dx','dy','dz','uniform','grounded','snap','confirm-size','turn-left','turn-right','reset-rotation','center-object','delete-object'])$(id).disabled=locked||(id==='grounded'&&r.role==='table');for(const button of document.querySelectorAll('[data-preset-size]')){button.disabled=locked;button.classList.toggle('active',Math.abs(Math.max(...currentDimensions)-Number(button.dataset.presetSize))<.1);}outline.box.copy(boundsOf(r.root));outline.visible=!locked;}
 function renderList(){const list=$('object-list');list.replaceChildren();for(const id of activeIds){const r=records.get(id);const button=document.createElement('button');button.className='object-row'+(id===selectedId?' active':'');button.setAttribute('aria-pressed',String(id===selectedId));button.title=r.sourceFile;const glyph=document.createElement('span');glyph.className='object-icon';glyph.innerHTML=icon(r.role==='table'?'table':r.icon||'cube');const info=document.createElement('span');info.className='row-info';const name=document.createElement('strong');name.textContent=r.name;const sub=document.createElement('small');sub.textContent=r.locked?'固定资产 · 已校准':(r.demo?'示例 GLB':'GLB')+' · '+(r.calibrated?'已校准':'待校准');info.append(name,sub);const dot=document.createElement('span');dot.className='row-dot';button.append(glyph,info,dot);button.onclick=()=>select(id);list.append(button);}$('object-count').textContent=String(activeIds.length);$('status-text').textContent=activeIds.length+' 个独立模型 · '+(activeIds.filter(id=>records.get(id).calibrated).length)+' 个已校准';}
-function attach(){transform.detach();const r=item();if(!r||r.locked||seatViewActive||mode==='drag'||mode==='place')return;transform.attach(r.root);transform.setMode(mode);transform.setSpace(mode==='scale'?'local':'world');transform.showX=true;transform.showY=true;transform.showZ=true;}
+function attach(){requestRender();transform.detach();const r=item();if(!r||r.locked||seatViewActive||mode==='drag'||mode==='place')return;transform.attach(r.root);transform.setMode(mode);transform.setSpace(mode==='scale'?'local':'world');transform.showX=true;transform.showY=true;transform.showZ=true;}
+let lastVariants=null,lastVariantView='',lastReferenceView='',lastDrawerList='';
 function renderSizeVariants(r){
  renderReferenceSizes(r);
+ const view=JSON.stringify([r?.id,busy,r?.sizeChartUrl,r?.sizeChartName,r?.sizeOcrStatus,r?.activeSizeVariantId,r?.sizeVariants]);
+ if(lastVariants===r?.sizeVariants&&lastVariantView===view)return;
+ lastVariants=r?.sizeVariants;lastVariantView=view;
  const chartButton=$('size-chart-button'),addButton=$('add-size-variant'),preview=$('size-chart-preview'),image=$('size-chart-image'),status=$('size-ocr-status'),options=$('size-variant-options'),editor=$('size-variant-editor');
  const locked=!r||r.locked;chartButton.disabled=locked||busy;addButton.disabled=locked||busy;$('remove-size-chart').disabled=locked||busy;preview.hidden=!r?.sizeChartUrl;
  status.hidden=!r?.sizeOcrStatus;status.textContent=r?.sizeOcrStatus||'';
@@ -228,14 +247,20 @@ function applyCommonSize(record,index){
 function renderReferenceSizes(record){
  const locked=!record||record.locked,chooser=$('reference-category'),list=$('reference-options');
  if(!chooser.options.length)chooser.replaceChildren(...REFERENCE_PROFILES.map(profile=>new Option(profile.name,profile.id)));
- chooser.disabled=locked||busy;chooser.value=record?.referenceCategoryId||'generic';list.replaceChildren();
+ chooser.disabled=locked||busy;chooser.value=record?.referenceCategoryId||'generic';
  $('orient-model').disabled=locked||busy||!record?.orientationRoot;for(const id of ['orient-x','orient-z'])$(id).disabled=locked||busy||!record?.orientationRoot;
- if(!record||locked){$('reference-note').textContent='';return;}
- const profile=profileFor(record.referenceCategoryId);
- for(const [index,[name,size]] of profile.sizes.entries()){
-  const button=document.createElement('button');button.type='button';button.className='size-variant-option'+(record.referenceSizeIndex===index?' active':'');button.disabled=busy;button.setAttribute('aria-pressed',String(record.referenceSizeIndex===index));button.title=name+' · '+referenceLabel(size);
-  const title=document.createElement('strong'),dimensions=document.createElement('span');title.textContent=name;dimensions.textContent=referenceLabel(size);button.append(title,dimensions);button.onclick=()=>mutate(r=>applyCommonSize(r,index));list.append(button);
+ const view=JSON.stringify([locked,busy,record?.referenceCategoryId,record?.referenceSizeIndex]);
+ if(view!==lastReferenceView){
+  lastReferenceView=view;list.replaceChildren();
+  if(!locked){
+   const profile=profileFor(record.referenceCategoryId);
+   for(const [index,[name,size]] of profile.sizes.entries()){
+    const button=document.createElement('button');button.type='button';button.className='size-variant-option'+(record.referenceSizeIndex===index?' active':'');button.disabled=busy;button.setAttribute('aria-pressed',String(record.referenceSizeIndex===index));button.title=name+' · '+referenceLabel(size);
+    const title=document.createElement('strong'),dimensions=document.createElement('span');title.textContent=name;dimensions.textContent=referenceLabel(size);button.append(title,dimensions);button.onclick=()=>mutate(r=>applyCommonSize(r,index));list.append(button);
+   }
+  }
  }
+ if(locked){$('reference-note').textContent='';return;}
  $('reference-note').textContent=record.baseSize.toArray().some(value=>value<1e-8)?'零厚度模型，无法估算厚度':'参考值，非照片测量尺寸';
  if(!record.calibrated&&record.referenceSizeIndex!==null&&record.referenceSizeIndex!==undefined)$('size-note').textContent='常见参考尺寸，尚未按实物校准。';
 }
@@ -263,11 +288,35 @@ function pruneMonitorMedia(workspace,items){
  }
  for(const r of candidates.values())if(r.monitorVideo.forget(workspace))monitorRecords.delete(r);
 }
+function pruneSceneResources(){
+ const ids=new Set(activeIds),urls=new Set();
+ for(const id of activeIds){const url=records.get(id).sizeChartUrl;if(url)urls.add(url);}
+ function retain(items){for(const {id,sizeChartUrl} of items){ids.add(id);if(sizeChartUrl)urls.add(sizeChartUrl);}}
+ for(const [id,slot] of Object.entries(layouts.slots)){
+  if(id!==layouts.id&&slot.state)retain(slot.state.items);
+  for(const entry of slot.history.entries)retain(JSON.parse(entry).items);
+ }
+ const removed=[];
+ for(const [id,record] of records){
+  if(ids.has(id))continue;
+  if(record.monitorVideo){for(const workspace of Object.keys(layouts.slots))record.monitorVideo.forget(workspace);monitorRecords.delete(record);}
+  if(record.role==='table')deskView.release(record.root);
+  records.delete(id);acceptedPoses.delete(id);removed.push(record.root);
+ }
+ if(removed.length)releaseModelResources(removed,Array.from(records.values(),record=>record.root),object=>deskView.originalMaterial(object));
+ for(const url of sizeChartUrls)if(!urls.has(url)){URL.revokeObjectURL(url);sizeChartUrls.delete(url);}
+}
 function checkpoint(){
  if(!restoring){
-  const state=snapshot(),mayDiscard=history.index<history.entries.length-1||history.entries.length===history.limit;
+  const state=snapshot(),first=history.entries[0],redo=history.index<history.entries.length-1?history.entries.slice(history.index+1):[];
+  const previous=history.entries[history.index];
   history.push(state);
-  if(mayDiscard)pruneMonitorMedia(layouts.id,state.items);
+  if(previous!==history.entries[history.index]){
+   if(first&&first!==history.entries[0])redo.push(first);
+   if(redo.some(entry=>JSON.parse(entry).items.some(({id,sizeChartUrl})=>!activeIds.includes(id)||sizeChartUrl&&records.get(id)?.sizeChartUrl!==sizeChartUrl))){
+    pruneMonitorMedia(layouts.id,state.items);pruneSceneResources();
+   }
+  }
  }
  historyButtons();
 }
@@ -278,6 +327,7 @@ function switchWorkspace(id){
  if(!layouts.slots[id].state)for(const {id:recordId} of current.items)records.get(recordId).monitorVideo?.copy(previous,id);
  const state=layouts.switchTo(id,current);history=layouts.history;hideSurfacePreview();restore(state);
  pruneMonitorMedia(previous,current.items);
+ pruneSceneResources();
  for(const button of document.querySelectorAll('[data-workspace]')){const active=button.dataset.workspace===layouts.id;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));}
  if(seatViewActive)setSeatView();
  toast('已切换到方案 '+layouts.id.toUpperCase()+'，两套布局与撤销记录独立保留。');
@@ -326,8 +376,8 @@ function changed(calibrationInvalid=false,{teleport=false,skipCollision=false}={
 function mutate(fn,{invalid=false,teleport=false}={}){if(!item()||busy||planDrag||item().locked)return;try{fn(item());changed(invalid,{teleport});renderList();checkpoint();}catch(e){const previous=acceptedPoses.get(selectedId);if(previous){applyPose(item().root,previous.pose);Object.assign(item(),{grounded:previous.grounded,surfaceY:previous.surfaceY,storage:previous.storage});}toast(e.message);inspector();}}
 function storedRecords(target=drawer){return activeIds.map(id=>records.get(id)).filter(record=>target&&record.storage?.drawerId===target.id);}
 function renderDrawerControls(){
- $('door-controls').hidden=!door;$('chair-pull').disabled=busy||!activeIds.some(id=>records.get(id).furniture==='chair');
  const chair=activeIds.map(id=>records.get(id)).find(record=>record.furniture==='chair');
+ $('door-controls').hidden=!door;$('chair-pull').disabled=busy||!chair;
  $('chair-position-controls').hidden=!chair;
  if(chair){const offset=chair.root.position.z-(chair.chairHomeZ??chair.root.position.z);$('chair-position-range').value=String(Math.round(offset));$('chair-position-value').textContent=Math.round(offset)+' cm';}
  const panel=$('drawer-controls');panel.hidden=!drawer;if(!drawer)return;
@@ -339,9 +389,12 @@ function renderDrawerControls(){
  $('drawer-store').disabled=busy||!selected||selected.locked||stored||drawer.opening<.5;
  $('drawer-remove').disabled=busy||!stored;
  $('drawer-close').disabled=busy||drawer.opening===0;$('drawer-open').disabled=busy||drawer.opening===1;$('drawer-range').disabled=busy;
- const list=$('drawer-items');list.replaceChildren();
- for(const record of storedRecords()){const button=document.createElement('button');button.type='button';button.className='drawer-item'+(record.id===selectedId?' active':'');button.textContent=record.name;button.title=record.name;button.onclick=()=>{select(record.id);focus(record.root);};list.append(button);}
- $('drawer-count').textContent=storedRecords().length+' 件';
+ const contents=storedRecords(),view=JSON.stringify([selectedId,contents.map(r=>[r.id,r.name])]);
+ if(view!==lastDrawerList){
+  lastDrawerList=view;const list=$('drawer-items');list.replaceChildren();
+  for(const record of contents){const button=document.createElement('button');button.type='button';button.className='drawer-item'+(record.id===selectedId?' active':'');button.textContent=record.name;button.title=record.name;button.onclick=()=>{select(record.id);focus(record.root);};list.append(button);}
+  $('drawer-count').textContent=contents.length+' 件';
+ }
  if(door){$('door-range').value=String(Math.round(door.opening*100));$('door-opening').textContent=Math.round(door.opening*100)+'%';$('door-state-note').textContent=door.opening>.001?'柜门未关':'柜门已关闭';$('door-state-note').classList.toggle('is-open',door.opening>.001);}
 }
 function closeOpenDrawers(){
@@ -393,12 +446,13 @@ transform.addEventListener('mouseDown',()=>{
  // Vertical and camera-plane translation explicitly opt out of surface snapping.
  if(r&&mode==='translate'&&transform.axis?.includes('Y')){r.grounded=false;inspector();}
 });
+transform.addEventListener('change',requestRender);
 transform.addEventListener('objectChange',()=>changed(mode==='scale'));
 function point(event){const rect=canvas.getBoundingClientRect();pointer.set(((event.clientX-rect.left)/rect.width)*2-1,-((event.clientY-rect.top)/rect.height)*2+1);raycaster.setFromCamera(pointer,camera);}
 function hit(event){point(event);const roots=activeIds.map(id=>records.get(id).root);const hits=raycaster.intersectObjects(roots,true);for(const h of hits){let o=h.object;while(o&&!o.userData.recordId)o=o.parent;if(o?.userData.recordId){const record=records.get(o.userData.recordId);return record.role==='table'?null:record;}}return null;}
 function surfacePoint(event){point(event);const t=table();if(t){const hits=raycaster.intersectObject(t.root,true);let fallback=null;for(const hit of hits){if(!hit.face)continue;const normal=hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();const result={point:hit.point.clone(),normal,valid:normal.y>.65,drawerId:hit.object.name.startsWith('Drawer_bottom')||hit.object.userData.storageFloor?hit.object.userData.drawerId:null};if(result.valid)return result;fallback??=result;}return fallback;}const pointOnPlane=raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-topY()),new THREE.Vector3());return pointOnPlane?{point:pointOnPlane,normal:new THREE.Vector3(0,1,0),valid:true}:null;}
-function hideSurfacePreview(){endpointHit=null;endpointMarker.visible=false;$('surface-readout').hidden=true;$('surface-readout').classList.remove('invalid');}
-function updateSurfacePreview(event){const hit=surfacePoint(event);if(!hit){hideSurfacePreview();return;}const p=hit.point.clone();if(snap){p.x=Math.round(p.x);p.z=Math.round(p.z);}endpointHit={...hit,point:p};endpointMarker.material.color.set(hit.valid?themePalette[themeId].accent:'#c88478');endpointMarker.position.copy(p).addScaledVector(hit.normal,.8);endpointMarker.visible=true;const readout=$('surface-readout');readout.hidden=false;readout.classList.toggle('invalid',!hit.valid);$('surface-readout-value').textContent='X '+format(p.x)+' · Y '+format(p.y)+' · Z '+format(p.z)+(hit.valid?'':' · 请指向水平表面');const rect=canvas.getBoundingClientRect();readout.style.left=Math.min(Math.max(event.clientX-rect.left+14,12),rect.width-readout.offsetWidth-12)+'px';readout.style.top=Math.min(Math.max(event.clientY-rect.top+14,52),rect.height-readout.offsetHeight-12)+'px';}
+function hideSurfacePreview(){if(endpointMarker.visible)requestRender();endpointHit=null;endpointMarker.visible=false;$('surface-readout').hidden=true;$('surface-readout').classList.remove('invalid');}
+function updateSurfacePreview(event){const hit=surfacePoint(event);if(!hit){hideSurfacePreview();return;}const p=hit.point.clone();if(snap){p.x=Math.round(p.x);p.z=Math.round(p.z);}endpointHit={...hit,point:p};endpointMarker.material.color.set(hit.valid?themePalette[themeId].accent:'#c88478');endpointMarker.position.copy(p).addScaledVector(hit.normal,.8);endpointMarker.visible=true;requestRender();const readout=$('surface-readout');readout.hidden=false;readout.classList.toggle('invalid',!hit.valid);$('surface-readout-value').textContent='X '+format(p.x)+' · Y '+format(p.y)+' · Z '+format(p.z)+(hit.valid?'':' · 请指向水平表面');const rect=canvas.getBoundingClientRect();readout.style.left=Math.min(Math.max(event.clientX-rect.left+14,12),rect.width-readout.offsetWidth-12)+'px';readout.style.top=Math.min(Math.max(event.clientY-rect.top+14,52),rect.height-readout.offsetHeight-12)+'px';}
 function placeSelected(event){const r=item();if(!r||r.role==='table'){toast('请先选中一个可摆放的物品。');return;}const hit=surfacePoint(event);if(!hit||!hit.valid){toast('请点击桌面或架子的水平表面。');return;}const p=hit.point.clone();if(snap){p.x=Math.round(p.x);p.z=Math.round(p.z);}if(hit.drawerId){drawer=drawers.find(d=>d.id===hit.drawerId);try{storeItem(r,p);}catch(error){toast(error.message);return;}}else{r.storage=null;r.root.position.x=p.x;r.root.position.z=p.z;r.surfaceY=p.y;placeOnSurface(r.root,r.surfaceY);r.grounded=true;}const allowed=changed(false,{teleport:true});renderList();checkpoint();if(allowed)toast('已将 '+r.name+' 放到坐标 X '+format(p.x)+' / Z '+format(p.z)+'。');setMode('translate');}
 canvas.addEventListener('pointerdown',event=>{if(busy)return;if(seatViewActive&&event.button===0){event.preventDefault();event.stopImmediatePropagation();seatPan={pointerId:event.pointerId,lastX:event.clientX};controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';return;}pointerDown={x:event.clientX,y:event.clientY};gizmoGesture=false;if(mode==='place'&&event.button===0){event.preventDefault();event.stopImmediatePropagation();updateSurfacePreview(event);return;}if(event.button!==0||mode!=='drag')return;const r=hit(event);if(!r)return;event.preventDefault();event.stopImmediatePropagation();select(r.id);point(event);const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-r.root.position.y);const p=raycaster.ray.intersectPlane(plane,new THREE.Vector3());if(!p)return;activeDrag={id:r.id,pointerId:event.pointerId,plane,offset:r.root.position.clone().sub(p)};controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';},true);
 canvas.addEventListener('pointermove',event=>{if(!activeDrag||event.pointerId!==activeDrag.pointerId)return;event.preventDefault();event.stopImmediatePropagation();point(event);const p=raycaster.ray.intersectPlane(activeDrag.plane,new THREE.Vector3());if(!p)return;const r=records.get(activeDrag.id);r.root.position.x=p.x+activeDrag.offset.x;r.root.position.z=p.z+activeDrag.offset.z;if(snap){r.root.position.x=Math.round(r.root.position.x);r.root.position.z=Math.round(r.root.position.z);}changed();},true);
@@ -410,18 +464,20 @@ function endSeatPan(event){if(seatPan&&event.pointerId===seatPan.pointerId){even
 canvas.addEventListener('pointerup',event=>{if(endSeatPan(event)||endDrag(event))return;if(event.button!==0||!pointerDown||gizmoGesture||busy)return;const distance=Math.hypot(event.clientX-pointerDown.x,event.clientY-pointerDown.y);if(distance>=5)return;if(mode==='place'){event.preventDefault();event.stopImmediatePropagation();placeSelected(event);return;}if(table()){point(event);const first=raycaster.intersectObjects(activeIds.map(id=>records.get(id).root),true)[0];if(first?.object.userData.drawerId){drawer=drawers.find(d=>d.id===first.object.userData.drawerId);renderDrawerControls();animateDrawer(drawer.opening>.5?0:1);return;}if(first?.object.userData.doorId){animateDoor(door.opening>.5?0:1);return;}}const r=hit(event);select(r?.id);},true);
 canvas.addEventListener('pointercancel',event=>{if(!endSeatPan(event))endDrag(event);},true);
 canvas.addEventListener('dblclick',event=>{const r=hit(event);if(r){select(r.id);focus(r.root);}});
-function setBusy(value,text){busy=value;modelLibrary?.setBusy(value);$('loading').hidden=!value;if(text)$('loading-text').textContent=text;for(const id of ['import-layout','upload-zone','import-table','load-real','load-demo','delete-object','confirm-size','center-object','turn-left','turn-right','reset-rotation','export','render-export','view-distance-range','seat-view','seat-distance-range','chair-height-range','person-height','lighting-preset','lighting-intensity','lighting-warmth'])$(id).disabled=value;for(const button of document.querySelectorAll('[data-distance],[data-seat-distance],[data-workspace],[data-projection]'))button.disabled=value;$('size-chart-button').disabled=value||!!item()?.locked;$('add-size-variant').disabled=value||!!item()?.locked;renderReferenceSizes(item());renderDrawerControls();historyButtons();if(!value)inspector();}
+function setBusy(value,text){busy=value;modelLibrary?.setBusy(value);$('loading').hidden=!value;if(text)$('loading-text').textContent=text;for(const id of ['import-layout','upload-zone','import-table','load-real','load-demo','delete-object','confirm-size','center-object','turn-left','turn-right','reset-rotation','export','render-export','view-distance-range','seat-view','seat-distance-range','chair-height-range','person-height','lighting-preset','lighting-intensity','lighting-warmth'])$(id).disabled=value;for(const button of document.querySelectorAll('[data-distance],[data-seat-distance],[data-workspace],[data-projection]'))button.disabled=value;renderDrawerControls();historyButtons();if(!value)inspector();renderSizeVariants(item());}
 // 解析、尺寸归一化和机构准备均在离线对象上完成；失败不会移除当前桌柜。
-async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,...options}={}){
- if(buffer.byteLength>MAX_FILE_SIZE)throw new Error('单个模型不能超过 80 MB，请先简化网格或贴图。');
- inspectGLB(buffer);const gltf=await loader.parseAsync(buffer,'');let hasMesh=false;gltf.scene.traverse(o=>{if(o.isMesh){hasMesh=true;o.castShadow=true;o.receiveShadow=options.icon!=='monitor';const materials=Array.isArray(o.material)?o.material:[o.material];for(const material of materials){if(!material?.isMeshStandardMaterial)continue;const isWood=/wood|pbr|base_basic|transferred/i.test(material.name||'')||role==='table';if(isWood){material.roughness=Math.max(material.roughness??.7,.62);material.metalness=0;material.envMapIntensity=.55;}}}});if(!hasMesh)throw new Error('GLB 中没有网格模型。');
- const reference=role==='item'?prepareReferenceModel(gltf.scene,{category:options.categoryId||'auto',name:options.name||sourceFile,automatic:!!options.photoGenerated}):null;
+async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,...options}={},template=null){
+ const modelScene=template?cloneModelScene(template):await parseModelScene(loader,buffer),preparedRoots=[modelScene];
+ try{
+ let hasMesh=false;modelScene.traverse(o=>{if(o.isMesh){hasMesh=true;o.castShadow=true;o.receiveShadow=options.icon!=='monitor';const materials=Array.isArray(o.material)?o.material:[o.material];for(const material of materials){if(!material?.isMeshStandardMaterial)continue;const isWood=/wood|pbr|base_basic|transferred/i.test(material.name||'')||role==='table';if(isWood){material.roughness=Math.max(material.roughness??.7,.62);material.metalness=0;material.envMapIntensity=.55;}}}});if(!hasMesh)throw new Error('GLB 中没有网格模型。');
+ const reference=role==='item'?prepareReferenceModel(modelScene,{category:options.categoryId||'auto',name:options.name||sourceFile,automatic:!!options.photoGenerated}):null;
  if(reference&&options.rotationDeg)reference.orientationRoot.rotation.set(...options.rotationDeg.map(THREE.MathUtils.degToRad));
- const category=reference?.categoryId||inferCategory(options.name||sourceFile),model=reference?.model||(role==='table'&&options.calibrateHeightCm?prepareDeskModel(gltf.scene):gltf.scene);
+ const category=reference?.categoryId||inferCategory(options.name||sourceFile),model=reference?.model||(role==='table'&&options.calibrateHeightCm?prepareDeskModel(modelScene):modelScene);
  const {root,baseSize}=normalizeModel(model,options.targetSize||(role==='table'?140:32)),id=crypto.randomUUID();root.userData.recordId=id;root.userData.isDesk=role==='table';
+ preparedRoots.push(root);
  const r={id,root,baseSize,name:options.name||sourceFile.replace(/\.glb$/i,''),sourceFile,role,bytes:buffer.byteLength,demo:!!options.demo,calibrated:false,grounded:false,surfaceY:role==='table'?null:topY(),surfaceHeightCm:null,surfaceFootprintCm:null,locked:role==='table'||Boolean(options.locked),icon:options.icon,initialDimensionsCm:null,sizeVariants:[],activeSizeVariantId:null,sizeChartUrl:null,sizeChartName:null,sizeOcrStatus:null,builtinAsset:options.builtinAsset||null};
  const builtin=options.builtinAsset==='desk'?'desk':options.builtinAsset==='monitor'?'monitor':options.demo&&sourceFile==='demo-lamp.glb'?'demo-lamp':options.demo&&sourceFile==='demo-monitor.glb'?'demo-monitor':null;
- r.layoutSource={key:id,sourceFile,role,bytes:buffer.byteLength,builtin,options:{...options},buffer:builtin?null:buffer};
+ r.layoutSource={key:id,sourceFile,role,bytes:buffer.byteLength,builtin,options:{...options}};
  Object.assign(r,{referenceData:reference?.referenceData,orientationRoot:reference?.orientationRoot,referenceCategoryId:category,referenceSizeIndex:null,photoJobId:options.photoJobId??null});
  if(options.photoGenerated)applyReferenceSize(r,category);
  if(options.dimensions){for(const [index,axis] of AXES.entries())setDimension(r,axis,options.dimensions[index],false);r.calibrated=options.calibrated!==false;}else if(options.calibrateHeightCm){setDimension(r,'y',options.calibrateHeightCm,true);if(options.depthCm)setDimension(r,'z',options.depthCm,false);r.calibrated=options.calibrated!==false;}
@@ -435,19 +491,29 @@ async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,...opt
   r.floorHeightCm=boundsOf(root).min.y;r.drawerSystems=createDrawerSystems(root);r.doorSystem=createDoorSystem(root);
   root.traverse(mesh=>{if(mesh.isMesh){mesh.castShadow=true;mesh.receiveShadow=true;}});
   const chairModel=extractChair(root);
+  if(chairModel)preparedRoots.push(chairModel);
   if(chairModel&&options.includeChair!==false){const box=boundsOf(chairModel),center=box.getCenter(new THREE.Vector3()),geometry=normalizeModel(chairModel,Math.max(...box.getSize(new THREE.Vector3()).toArray())),chairId=crypto.randomUUID();geometry.root.userData.recordId=chairId;geometry.root.position.set(center.x,r.floorHeightCm,center.z);const chairRecord={...r,...geometry,id:chairId,builtinAsset:options.builtinAsset==='desk'?'chair':null,role:'item',furniture:'chair',name:'椅子',locked:false,bytes:0,surfaceHeightCm:null,surfaceFootprintCm:null,surfaceY:r.floorHeightCm,grounded:true,icon:'chair',sizeVariants:[],drawerSystems:undefined,doorSystem:undefined,sourceFile:options.builtinAsset==='desk'?'desk-real.glb#chair':sourceFile+'#chair',calibrated:true,chairHomeZ:center.z};chairRecord.initialDimensionsCm=getDimensions(chairRecord).toArray();children.push(chairRecord);}
+  if(chairModel&&options.includeChair===false)releaseModelResources([chairModel],[root]);
  }
- if(role==='item')bindAssetLights(gltf.scene,options.lightEffect);
+ if(role==='item')bindAssetLights(modelScene,options.lightEffect);
  if(builtin==='monitor'||monitorVideo){
-  r.monitorVideo=createMonitorVideo(gltf.scene,root,()=>layouts.id,()=>{
+  r.monitorVideo=createMonitorVideo(modelScene,root,()=>layouts.id,()=>{
    monitorRecords.add(r);
    if(item()===r)syncMonitorVideoPanel();
-  });
+  },()=>{if(!renderDialog.open)requestRender();},requestShadow);
  }
+ cacheStaticBounds(root);
+ for(const child of children)cacheStaticBounds(child.root);
  return {record:r,children};
+ }catch(error){releaseModelResources(preparedRoots,template?[template]:[]);throw error;}
 }
-async function addBuffer(buffer,sourceFile,role='item',options={}){
- const prepared=await prepareBuffer(buffer,sourceFile,role,options),r=prepared.record,old=role==='table'?table():null;
+async function addBuffer(buffer,sourceFile,role='item',options={},customName=null){
+ const prepared=await prepareBuffer(buffer,sourceFile,role,options),r=prepared.record;
+ if(customName!==null){
+  try{r.layoutSource.modelName=(await modelLibrary.register({name:customName,sourceFile,buffer,options:r.layoutSource.options,role})).name;}
+  catch(error){releaseModelResources([r.root,...prepared.children.map(child=>child.root)]);throw error;}
+ }
+ const old=role==='table'?table():null;
  if(old){cancelAnimationFrame(drawerAnimation);cancelAnimationFrame(doorAnimation);transform.detach();scene.remove(old.root);activeIds=activeIds.filter(id=>id!==old.id);}
  for(const record of [r,...prepared.children]){records.set(record.id,record);activeIds.push(record.id);scene.add(record.root);}
  if(role==='table'){drawers=r.drawerSystems||[];drawer=drawers[0]||null;door=r.doorSystem||null;if(old)for(const id of activeIds){const record=records.get(id);if(record.role==='table')continue;if(record.storage){record.storage=null;record.grounded=true;}if(record.grounded)record.surfaceY=record.furniture==='chair'?r.floorHeightCm:topY();}}
@@ -456,8 +522,8 @@ async function addBuffer(buffer,sourceFile,role='item',options={}){
 async function importFiles(files,role='item',options={}){
  if(busy||planDrag)return;const list=[...files];if(!list.length)return;const replacing=role==='table'&&!!table();
  setBusy(true,role==='table'?'正在准备新桌子，原场景保持不变…':'准备导入…');let loaded=0,failed=0,last=null,lastError='';
- for(const [index,file]of list.entries()){try{if(!/\.glb$/i.test(file.name))throw new Error('仅支持 .glb 文件。');if(file.size>MAX_FILE_SIZE)throw new Error('文件超过 80 MB。');$('loading-text').textContent='正在导入 '+(index+1)+'/'+list.length+' · '+file.name;last=await addBuffer(await file.arrayBuffer(),file.name,role,options);const source=last.layoutSource,asset=await modelLibrary.register({name:options.name||fileModelName(file.name),sourceFile:file.name,buffer:source.buffer,options:source.options,role});source.modelName=asset.name;loaded++;}catch(e){failed++;lastError=file.name+'：'+e.message;console.warn('GLB import failed',e);}}
- setBusy(false);if(loaded){focus(last.root);checkpoint();toast(role==='table'?(replacing?'已替换当前桌子，其他物品与尺寸保留，可撤销。':'已导入桌子，可撤销。')+(failed?lastError:''):'已导入 '+loaded+' 个模型'+(failed?'，'+failed+' 个失败。'+lastError:'。请在右侧校准真实尺寸。'));}else toast((lastError||'没有导入模型。')+(replacing?' 原桌柜保持不变。':''));
+ for(const [index,file]of list.entries()){try{if(!/\.glb$/i.test(file.name))throw new Error('仅支持 .glb 文件。');if(file.size>MAX_FILE_SIZE)throw new Error('文件超过 80 MB。');$('loading-text').textContent='正在导入 '+(index+1)+'/'+list.length+' · '+file.name;last=await addBuffer(await file.arrayBuffer(),file.name,role,options,options.name||fileModelName(file.name));loaded++;}catch(e){failed++;lastError=file.name+'：'+e.message;console.warn('GLB import failed',e);}}
+ setBusy(false);if(loaded){focus(last.root);checkpoint();if(role==='table'&&loaded>1)pruneSceneResources();toast(role==='table'?(replacing?'已替换当前桌子，其他物品与尺寸保留，可撤销。':'已导入桌子，可撤销。')+(failed?lastError:''):'已导入 '+loaded+' 个模型'+(failed?'，'+failed+' 个失败。'+lastError:'。请在右侧校准真实尺寸。'));}else toast((lastError||'没有导入模型。')+(replacing?' 原桌柜保持不变。':''));
 }
 function fileModelName(source){return source.split('/').pop().replace(/\.glb$/i,'');}
 async function addLibraryAsset(asset){
@@ -466,20 +532,37 @@ async function addLibraryAsset(asset){
  try{
   const options={...asset.options,name:asset.name};
   if(asset.placement==='upper-bed'){const bed=upperBedSurface(table()?.root);if(!bed)throw new Error('当前桌柜没有可识别的上铺床板，请先恢复默认桌柜。');const center=bed.getCenter(new THREE.Vector3());Object.assign(options,{x:center.x,y:bed.max.y,z:center.z});}
-  const buffer=asset.buffer||await(async()=>{const response=await fetch(asset.path);if(!response.ok)throw new Error('模型读取失败，请确认使用项目启动器且 models 目录完整。');return response.arrayBuffer();})();
+  const buffer=asset.buffer||await fetchModelBuffer(asset.path,'模型读取失败，请确认使用项目启动器且 models 目录完整。');
   const r=await addBuffer(buffer,asset.sourceFile||asset.path,asset.role||'item',options);r.layoutSource.modelName=asset.name;
   checkpoint();focus(r.root);toast('已添加 '+asset.name+'，可继续点击添加另一份。尺寸需核对。');
  }finally{setBusy(false);}
 }
 async function loadDemo(){if(busy||planDrag)return;if(activeIds.some(id=>records.get(id).demo)){toast('场景中已有示例模型，可直接选择并操作。');return;}setBusy(true,'正在载入示例 GLB…');let loaded=0;try{for(const config of [{file:'demo-lamp.glb',name:'弧光台灯 · 示例',targetSize:38,x:-38,z:-3,icon:'lamp'},{file:'demo-monitor.glb',name:'桌面显示器 · 示例',targetSize:48,x:15,z:-8,icon:'monitor',yaw:-8}]){const response=await fetch('./assets/'+config.file);if(!response.ok)throw new Error('示例文件加载失败');await addBuffer(await response.arrayBuffer(),config.file,'item',{...config,demo:true});loaded++;}select(activeIds.find(id=>records.get(id).demo));home();}catch(e){toast(e.message);}finally{setBusy(false);if(loaded)checkpoint();}}
-async function loadRealScene(){if(busy||planDrag)return;const hasDesk=table()?.builtinAsset==='desk',hasMonitor=activeIds.some(id=>records.get(id).builtinAsset==='monitor'),hasChair=activeIds.some(id=>records.get(id).builtinAsset==='chair');if(hasDesk&&hasMonitor){toast('真实桌子和显示器已经在场景中。');return;}setBusy(true,'正在载入你的桌子和显示器…');let loaded=0;try{if(!hasDesk){const response=await fetch('./assets/desk-real.glb');if(!response.ok)throw new Error('桌子 GLB 加载失败');await addBuffer(await response.arrayBuffer(),'agentic_0005_pack_glb_model_material_realwood_upper_bed_200x90.glb','table',{name:'实木床桌柜 · 200 × 90 × 210 cm',builtinAsset:'desk',includeChair:!hasChair,calibrateHeightCm:210,calibrated:true,locked:true,targetSize:210});loaded++;}if(!hasMonitor){const response=await fetch('./assets/monitor-real.glb');if(!response.ok)throw new Error('显示器 GLB 加载失败');const surface=placementReport([],{table:table(),surfaceY:topY()}).surface;await addBuffer(await response.arrayBuffer(),'monitor_demo.glb','item',{name:'我的显示器 · 53.9 × 40.7 × 16.3 cm',builtinAsset:'monitor',dimensions:[53.9,40.7,16.3],calibrated:true,icon:'monitor',x:(surface.min[0]+surface.max[0])/2,z:(surface.min[2]+surface.max[2])/2});loaded++;}select(activeIds.find(id=>records.get(id).builtinAsset==='monitor'));home();setViewDistance(560);toast('已载入你的桌子和显示器，可点击落点或使用缩放工具。');}catch(e){toast(e.message);}finally{setBusy(false);if(loaded)checkpoint();}}
+async function loadRealScene(){
+ if(busy||planDrag)return;
+ const hasDesk=table()?.builtinAsset==='desk',hasMonitor=activeIds.some(id=>records.get(id).builtinAsset==='monitor'),hasChair=activeIds.some(id=>records.get(id).builtinAsset==='chair');
+ if(hasDesk&&hasMonitor){toast('真实桌子和显示器已经在场景中。');return;}
+ setBusy(true,'正在载入你的桌子和显示器…');let loaded=0;
+ const requests=new AbortController();
+ const desk=hasDesk?null:fetchModelBuffer('./assets/desk-real.glb','桌子 GLB 加载失败',requests.signal);
+ const monitor=hasMonitor?null:fetchModelBuffer('./assets/monitor-real.glb','显示器 GLB 加载失败',requests.signal).then(buffer=>({buffer}),error=>({error}));
+ try{
+  if(desk){await addBuffer(await desk,'agentic_0005_pack_glb_model_material_realwood_upper_bed_200x90.glb','table',{name:'实木床桌柜 · 200 × 90 × 210 cm',builtinAsset:'desk',includeChair:!hasChair,calibrateHeightCm:210,calibrated:true,locked:true,targetSize:210});loaded++;}
+  if(monitor){
+   const {buffer,error}=await monitor;if(error)throw error;
+   const surface=placementReport([],{table:table(),surfaceY:topY()}).surface;
+   await addBuffer(buffer,'monitor_demo.glb','item',{name:'我的显示器 · 53.9 × 40.7 × 16.3 cm',builtinAsset:'monitor',dimensions:[53.9,40.7,16.3],calibrated:true,icon:'monitor',x:(surface.min[0]+surface.max[0])/2,z:(surface.min[2]+surface.max[2])/2});loaded++;
+  }
+  select(activeIds.find(id=>records.get(id).builtinAsset==='monitor'));home();setViewDistance(560);toast('已载入你的桌子和显示器，可点击落点或使用缩放工具。');
+ }catch(error){toast(error.message);}finally{requests.abort();setBusy(false);if(loaded)checkpoint();}
+}
 for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>{if(button.dataset.mode==='place'&&(!item()||item().role==='table')){toast('请先选中一个可摆放的物品。');return;}setMode(button.dataset.mode);};
 $('upload-zone').onclick=()=>$('file-input').click();$('import-table').onclick=()=>$('table-input').click();
 $('file-input').onchange=async e=>{await importFiles(e.target.files);e.target.value='';};$('table-input').onchange=async e=>{await importFiles(e.target.files,'table');e.target.value='';};
 let dragDepth=0;document.addEventListener('dragenter',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();dragDepth++;$('drop-overlay').hidden=false;}});document.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});document.addEventListener('dragleave',e=>{if(e.dataTransfer?.types.includes('Files')){dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('drop-overlay').hidden=true;}});document.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('drop-overlay').hidden=true;if(e.dataTransfer?.files.length)importFiles(e.dataTransfer.files);});
 $('load-real').onclick=loadRealScene;$('load-demo').onclick=loadDemo;$('view-home').onclick=home;$('view-focus').onclick=()=>focus(item()?.root);$('seat-view').onclick=()=>{if(seatViewActive){setSeatViewActive(false);return;}seatPanOffsetX=0;setSeatView();};$('seat-distance-range').oninput=e=>setSeatView(Number(e.target.value));for(const button of document.querySelectorAll('[data-seat-distance]'))button.onclick=()=>setSeatView(Number(button.dataset.seatDistance));$('chair-height-range').oninput=e=>{personHeight=THREE.MathUtils.clamp(Number($('person-height').value)||170,120,220);chairHeightRatio=(Number(e.target.value)-2)/personHeight;setSeatView(seatDistance);};$('person-height').onchange=()=>setSeatView(seatDistance);
 $('view-top').onclick=()=>setProjection('top');
-$('grid-toggle').onclick=()=>{grid.visible=!grid.visible;origin.visible=grid.visible;$('grid-toggle').classList.toggle('active',grid.visible);$('grid-toggle').setAttribute('aria-pressed',String(grid.visible));};
+$('grid-toggle').onclick=()=>{grid.visible=!grid.visible;origin.visible=grid.visible;$('grid-toggle').classList.toggle('active',grid.visible);$('grid-toggle').setAttribute('aria-pressed',String(grid.visible));requestRender();};
 $('lighting-preset').onchange=event=>{lightingPresetId=event.target.value;applyLighting();};$('lighting-intensity').oninput=event=>{lightingIntensity=THREE.MathUtils.clamp(Number(event.target.value)/100,.5,1.5);applyLighting();};$('lighting-warmth').oninput=event=>{lightingWarmth=THREE.MathUtils.clamp(Number(event.target.value),-100,100);applyLighting();};
 $('view-distance-range').oninput=e=>setViewDistance(Number(e.target.value));
 for(const button of document.querySelectorAll('[data-distance]'))button.onclick=()=>setViewDistance(Number(button.dataset.distance));
@@ -518,12 +601,24 @@ async function importLayout(files){
  const list=[...files],jsonFiles=list.filter(file=>/\.json$/i.test(file.name));
  if(!list.length)return;
  if(jsonFiles.length!==1){toast('请选择一个布局 JSON；旧版布局可同时选择所需的原始 GLB。');return;}
- const staged=[],groups=new Map();let committed=false;
- const disposePrepared=()=>{const geometries=new Set(),materials=new Set(),textures=new Set();for(const r of staged)r.root.traverse(node=>{if(node.geometry)geometries.add(node.geometry);for(const material of (Array.isArray(node.material)?node.material:[node.material]))if(material){materials.add(material);for(const value of Object.values(material))if(value?.isTexture)textures.add(value);}});for(const value of [...geometries,...materials,...textures])value.dispose();};
+ const staged=[],groups=new Map(),sharedSources=new Map(),customBuffers=new Map();let committed=false;
+ const catalogByName=new Map(MODEL_ASSETS.map(asset=>[asset.name,asset]));
+ const pathFor=descriptor=>{
+  const builtin=Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin)?LAYOUT_ASSETS[descriptor.builtin]:null;
+  const path=builtin?'./assets/'+builtin.file:catalogByName.get(descriptor.modelName)?.path;
+  return path?new URL(path,document.baseURI).href:null;
+ };
  setBusy(true,'正在读取布局，原场景保持不变…');
  try{
   const state=validateLayout(JSON.parse(await jsonFiles[0].text())),items=[],used=new Set();
   if(state.lighting&&!Object.hasOwn(lightingPresets,state.lighting.preset))throw new Error('未知光照预设。');
+  const seenKeys=new Set(),seenPaths=new Set(),repeatedPaths=new Set();
+  for(const object of state.objects){
+   const legacy=legacyModel(object),key=object.modelKey??legacy.key;
+   if(seenKeys.has(key))continue;seenKeys.add(key);
+   const path=pathFor(object.modelKey!==undefined?state.models[object.modelKey]:legacy);
+   if(!path)continue;if(seenPaths.has(path))repeatedPaths.add(path);seenPaths.add(path);
+  }
   for(const object of state.objects){
    const legacy=legacyModel(object),descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy,key=object.modelKey??legacy.key;
    if(!descriptor||typeof descriptor.sourceFile!=='string'||!['table','item'].includes(descriptor.role)||descriptor.builtin&&!Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin))throw new Error('模型来源无效：'+object.name);
@@ -531,6 +626,7 @@ async function importLayout(files){
    let prepared=groups.get(key);
    if(!prepared){
     let buffer,options=descriptor.options||{},asset=descriptor.builtin?LAYOUT_ASSETS[descriptor.builtin]:null;
+    const path=pathFor(descriptor),catalog=asset?null:catalogByName.get(descriptor.modelName);
     // 只转交现有导入器使用的字段，禁止 JSON 注入资源 URL 或其他运行时对象。
     options=Object.fromEntries(['name','categoryId','photoGenerated','photoJobId','demo','locked','icon','targetSize','dimensions','rotationDeg','calibrated','calibrateHeightCm','depthCm','surfaceHeightCm','surfaceFootprintCm','x','y','z','yaw','lightEffect'].filter(key=>Object.hasOwn(options,key)).map(key=>[key,options[key]]));
     if(options.lightEffect!==undefined&&!['floor-lamp','light-strip'].includes(options.lightEffect))throw new Error('未知灯具光效。');
@@ -538,17 +634,16 @@ async function importLayout(files){
     for(const key of ['surfaceHeightCm','x','y','z','yaw'])if(options[key]!=null&&(!Number.isFinite(options[key])||Math.abs(options[key])>100000))throw new Error('模型初始位置无效。');
     for(const key of ['dimensions','surfaceFootprintCm'])if(options[key]!=null&&(!Array.isArray(options[key])||options[key].length!==(key==='dimensions'?3:2)||options[key].some(n=>!Number.isFinite(n)||n<=0||n>100000)))throw new Error('模型尺寸数据无效。');
     if(options.rotationDeg!=null&&(!Array.isArray(options.rotationDeg)||options.rotationDeg.length!==3||options.rotationDeg.some(n=>!Number.isFinite(n)||Math.abs(n)>360000)))throw new Error('模型初始朝向无效。');
-    if(asset){
-     if(descriptor.role!==asset.role)throw new Error('内置模型类型不匹配。');
-     const response=await fetch('./assets/'+asset.file);if(!response.ok)throw new Error('内置模型加载失败：'+asset.file);buffer=await response.arrayBuffer();options={...asset.options,...options};
+    if(path){
+     if(asset&&descriptor.role!==asset.role)throw new Error('内置模型类型不匹配。');
+     if(asset)options={...asset.options,...options};
+     else options.monitorVideo=catalog.options.monitorVideo;
+     const label=asset?'内置模型加载失败：'+asset.file:'资产库模型加载失败：'+catalog.name;
+     buffer=sharedSources.get(path)?.buffer||await fetchModelBuffer(path,label);
+     if(repeatedPaths.has(path)&&!sharedSources.has(path))sharedSources.set(path,{buffer,template:undefined});
     }else{
-     const catalog=MODEL_ASSETS.find(asset=>asset.name===descriptor.modelName),cached=modelLibrary.find(descriptor.modelName);
-     if(catalog){
-      const response=await fetch(catalog.path);if(!response.ok)throw new Error('资产库模型加载失败：'+catalog.name);
-      buffer=await response.arrayBuffer();options.monitorVideo=catalog.options.monitorVideo;
-     }
-     else if(cached?.buffer){buffer=cached.buffer;}
-     else{
+     buffer=modelLibrary.find(descriptor.modelName)?.buffer;
+     if(!buffer){
       const filename=descriptor.sourceFile.split('/').pop(),matching=list.filter(file=>file.name===filename||fileModelName(file.name)===descriptor.modelName);
       if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+filename);
       if(!matching[0])throw new Error('缺少模型「'+descriptor.modelName+'」。请重新点击“导入布局”，同时选择 JSON 和 '+filename+'。');
@@ -556,7 +651,14 @@ async function importLayout(files){
      }
     }
     $('loading-text').textContent='正在恢复 '+object.name+'…';
-    prepared=await prepareBuffer(buffer,descriptor.sourceFile,descriptor.role,{...options,includeChair:true});
+    const shared=sharedSources.get(path);
+    if(shared&&descriptor.role==='item'&&shared.template===undefined){
+     const scene=await parseModelScene(loader,buffer);
+     if(canCloneModelScene(scene))shared.template=scene;
+     else{shared.template=null;releaseModelResources([scene]);}
+    }
+    prepared=await prepareBuffer(buffer,descriptor.sourceFile,descriptor.role,{...options,includeChair:true},descriptor.role==='item'?shared?.template:null);
+    if(!path)customBuffers.set(prepared.record.id,buffer);
     prepared.record.layoutSource.modelName=descriptor.modelName;
     staged.push(prepared.record,...prepared.children);groups.set(key,prepared);
    }
@@ -572,16 +674,24 @@ async function importLayout(files){
   const importedTable=staged.find(r=>used.has(r.id)&&r.role==='table');
   for(const entry of state.drawers||[])if(!importedTable?.drawerSystems?.some(d=>d.id===entry.id))throw new Error('布局抽屉与模型不匹配。');
   if(state.doors?.length&&!importedTable?.doorSystem)throw new Error('布局柜门与模型不匹配。');
-  checkpoint();for(const r of staged)records.set(r.id,r);committed=true;
-  for(const r of staged){const source=r.layoutSource;if(r.furniture==='chair'||source.builtin||MODEL_ASSETS.some(asset=>asset.name===source.modelName))continue;const asset=await modelLibrary.register({name:source.modelName,sourceFile:source.sourceFile,buffer:source.buffer,options:source.options,role:source.role});source.modelName=asset.name;}
+  for(const r of staged){
+   const buffer=customBuffers.get(r.id);if(!buffer)continue;
+   const source=r.layoutSource;source.modelName=(await modelLibrary.register({name:source.modelName,sourceFile:source.sourceFile,buffer,options:source.options,role:source.role})).name;
+  }
+  checkpoint();for(const r of staged)if(used.has(r.id))records.set(r.id,r);committed=true;
   restore({items,selectedId:items.find(r=>!records.get(r.id).locked)?.id,drawerOpenings:Object.fromEntries((state.drawers||[]).map(d=>[d.id,d.opening])),doorOpening:state.doors?.[0]?.opening??1});
   checkpoint();setSeatViewActive(false);
   if(state.appearance?.theme)setTheme(state.appearance.theme);
   if(state.lighting){lightingPresetId=state.lighting.preset;lightingIntensity=state.lighting.intensity;lightingWarmth=state.lighting.warmth;applyLighting();}
   if(state.view){setProjection(state.view.mode);controls.update();const damping=controls.enableDamping;controls.enableDamping=false;controls.update();camera.position.fromArray(state.view.position);controls.target.fromArray(state.view.target);camera.zoom=state.view.zoom;camera.updateProjectionMatrix();controls.update();controls.enableDamping=damping;}
   emit();toast('已恢复 '+items.length+' 个模型到当前方案 '+layouts.id.toUpperCase()+'，可撤销；另一方案未改动。');
- }catch(error){if(!committed)disposePrepared();toast('导入布局失败：'+error.message+(committed?'':' 原场景保持不变。'));}
- finally{setBusy(false);}
+ }catch(error){toast('导入布局失败：'+error.message+(committed?'':' 原场景保持不变。'));}
+ finally{
+  const released=[],retained=[];
+  for(const {template} of sharedSources.values())if(template)released.push(template);
+  for(const r of staged)(committed&&records.has(r.id)?retained:released).push(r.root);
+  releaseModelResources(released,retained);setBusy(false);
+ }
 }
 $('import-layout').onclick=()=>{if(!busy&&!planDrag)$('layout-input').click();};
 $('layout-input').onchange=async event=>{const files=[...event.target.files];event.target.value='';await importLayout(files);};
@@ -594,31 +704,42 @@ $('load-official-layout').onclick=async()=>{
   await importLayout([{name:'layout-default.json',text:async()=>text}]);
  }catch(error){toast(error.message);}finally{setBusy(false);$('load-official-layout').disabled=false;}
 };
-const renderDialog=$('render-dialog'),renderPreview=document.createElement('canvas');let imageExporting=false;
+const renderPreview=document.createElement('canvas');let imageExporting=false;
 for(const preset of RENDER_PRESETS)$('render-angle').add(new Option(preset.label,preset.id));
 for(const size of RENDER_SIZES)$('render-resolution').add(new Option(size.label,size.id));
 $('render-angle').value='current';$('render-resolution').value='2k';$('render-preview').append(renderPreview);
 // 复用场景和渲染器，灯光、环境、曝光与阴影全部沿用当前设置；只暂时隐藏编辑辅助。
-function captureRender(width,height,output){const roots=activeIds.length?activeIds.map(id=>records.get(id).root):[reference],bounds=new THREE.Box3();for(const root of roots)bounds.union(boundsOf(root));const exportCamera=createRenderCamera(camera,bounds,$('render-angle').value,width/height,roots);try{deskView.set(table()?.root,false);return renderSceneCanvas({renderer,scene,camera:exportCamera,width,height,helpers:[transform.getHelper(),outline,collisionOutline,endpointMarker,grid,origin],canvas:output});}finally{syncDeskView();renderer.render(scene,camera);}}
+function captureRender(width,height,output){
+ const roots=activeIds.length?activeIds.map(id=>records.get(id).root):[reference],bounds=new THREE.Box3();for(const root of roots)bounds.union(boundsOf(root));
+ const exportCamera=createRenderCamera(camera,bounds,$('render-angle').value,width/height,roots),wireframe=projection==='wireframe';
+ try{
+  if(wireframe){deskView.set(table()?.root,false);sun.shadow.needsUpdate=true;}
+  return renderSceneCanvas({renderer,scene,camera:exportCamera,width,height,helpers:[transform.getHelper(),outline,collisionOutline,endpointMarker,grid,origin],canvas:output});
+ }finally{
+  if(wireframe)syncDeskView();
+  // 导出调整过视口缓冲区，弹窗后方仍需恢复一帧工作台画面。
+  renderer.render(scene,camera);
+ }
+}
 function renderFailure(error){$('render-error').textContent=error.message||'渲染失败，请尝试较低分辨率。';$('render-error').hidden=false;$('render-status').textContent='未生成图片，当前场景保持不变。';}
 function updateRenderPreview(){if(!renderDialog.open||imageExporting)return;$('render-error').hidden=true;const size=RENDER_SIZES.find(size=>size.id===$('render-resolution').value);$('render-lighting').textContent=lightingPresets[lightingPresetId].label+' · 亮度 '+Math.round(lightingIntensity*100)+'% · 冷暖 '+(lightingWarmth>0?'+':'')+lightingWarmth+'（'+$('lighting-warmth-value').textContent+'）';try{captureRender(960,540,renderPreview);$('render-status').textContent='方案 '+layouts.id.toUpperCase()+' · PNG '+size.width+' × '+size.height+' · 预览使用相同视角与光照';}catch(error){renderFailure(error);}}
 $('render-export').onclick=()=>{if(busy||planDrag||activeDrag||seatPan||transform.dragging){toast('请等待载入或拖动结束后再导出。');return;}$('render-angle').value='current';renderDialog.showModal();updateRenderPreview();};
 $('render-close').onclick=()=>{if(!imageExporting)renderDialog.close();};
 renderDialog.addEventListener('cancel',event=>{if(imageExporting)event.preventDefault();});
-renderDialog.addEventListener('close',()=>{renderPreview.width=renderPreview.height=0;});
+renderDialog.addEventListener('close',()=>{renderPreview.width=renderPreview.height=0;requestRender();});
 $('render-angle').onchange=updateRenderPreview;$('render-resolution').onchange=updateRenderPreview;
 $('render-save').onclick=async()=>{if(imageExporting)return;imageExporting=true;renderDialog.setAttribute('aria-busy','true');for(const id of ['render-save','render-close','render-angle','render-resolution','render-json'])$(id).disabled=true;$('render-error').hidden=true;$('render-status').textContent='正在按当前场景光照渲染高清 PNG…';let image;try{await new Promise(resolve=>requestAnimationFrame(resolve));const size=RENDER_SIZES.find(size=>size.id===$('render-resolution').value),filename='DeskVerse-'+layouts.id.toUpperCase()+'-'+$('render-angle').value+'-'+size.width+'x'+size.height+'.png';image=captureRender(size.width,size.height);const blob=await new Promise((resolve,reject)=>image.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG 编码失败，请尝试较低分辨率。')),'image/png'));const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('render-status').textContent='已生成 '+size.width+' × '+size.height+' PNG，保留当前灯光与场景效果。';toast('高清效果图已生成：'+filename);}catch(error){renderFailure(error);}finally{if(image)image.width=image.height=0;imageExporting=false;renderDialog.removeAttribute('aria-busy');for(const id of ['render-save','render-close','render-angle','render-resolution','render-json'])$(id).disabled=false;}};
 window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||busy||planDrag||renderDialog.open||$('photo-dialog').open)return;const key=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();restore(e.shiftKey?history.redo():history.undo());return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if({v:'drag',g:'translate',r:'rotate',s:'scale'}[key]){e.preventDefault();setMode({v:'drag',g:'translate',r:'rotate',s:'scale'}[key]);}if(key==='f')focus(item()?.root);if(key==='h')home();if(key==='t')$('view-top').click();if(key==='escape'){if(seatViewActive)setSeatViewActive(false);else select(null);}if(key==='delete'||key==='backspace'){e.preventDefault();removeSelected();}});
 // Public integration API: one source of truth for teammate #4. All numbers use cm/degrees.
 window.deskverse={getState:exportState,select,setTransform(id,patch){if(busy||planDrag)throw new Error('请等待模型加载或二维拖动结束');const r=records.get(id);if(!r||!activeIds.includes(id))throw new Error('Unknown object id');if(r.locked)throw new Error('固定资产不能修改');
  const staged={};for(const key of ['position','rotation','scale']){if(patch[key]!==undefined){const v=patch[key];if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))throw new Error(key+' must contain three finite numbers');if(key==='scale'&&v.some(n=>n<=0||n>100000))throw new Error('Invalid scale');if(key!=='scale'&&v.some(n=>Math.abs(n)>100000))throw new Error('Transform out of range');staged[key]=v;}}
- select(id);if(staged.position){if(staged.position[1]!==r.root.position.y&&patch.grounded===undefined)r.grounded=false;r.root.position.fromArray(staged.position);}if(staged.rotation)r.root.rotation.set(...staged.rotation.map(THREE.MathUtils.degToRad));if(staged.scale){r.root.scale.fromArray(staged.scale);r.calibrated=false;r.referenceSizeIndex=null;}if(typeof patch.grounded==='boolean'&&r.role!=='table')r.grounded=patch.grounded;const accepted=changed();attach();renderList();checkpoint();return {accepted,collision:{...collisionStatus}};
+ if(selectedId!==id||r.storage&&drawer?.id!==r.storage.drawerId)select(id);
+ if(staged.position){if(staged.position[1]!==r.root.position.y&&patch.grounded===undefined)r.grounded=false;r.root.position.fromArray(staged.position);}if(staged.rotation)r.root.rotation.set(...staged.rotation.map(THREE.MathUtils.degToRad));if(staged.scale){r.root.scale.fromArray(staged.scale);r.calibrated=false;r.referenceSizeIndex=null;}if(typeof patch.grounded==='boolean'&&r.role!=='table')r.grounded=patch.grounded;const accepted=changed();attach();renderList();checkpoint();return {accepted,collision:{...collisionStatus}};
 },importFiles};
 updatePlacement();checkpoint();setMode('translate');
 $('model-library-count').textContent=String(MODEL_ASSETS.length);
 modelLibrary=initModelLibrary({container:$('model-library'),loader,onAdd:addLibraryAsset,onError:error=>toast(error.message)});
 window.addEventListener('beforeunload',()=>modelLibrary.dispose(),{once:true});
-renderer.setAnimationLoop(()=>{if(!renderDialog.open)controls.update();renderer.render(scene,camera);});
 initPhotoGeneration({toast,isInScene:id=>activeIds.some(idInScene=>records.get(idInScene).sourceFile==='DeskVerse-'+id+'.glb'),importModel:async(file,job)=>{
  if(busy)throw new Error('场景正在载入其他模型，请稍后再放入。');
  await importFiles([file],'item',{name:job.name,categoryId:job.categoryId,photoGenerated:true,photoJobId:job.id});const record=activeIds.map(id=>records.get(id)).find(record=>record.sourceFile===file.name);

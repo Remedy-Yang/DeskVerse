@@ -233,7 +233,7 @@ function getOutputCanvas(canvas, width, height) {
 }
 
 export function renderSceneCanvas({renderer, scene, camera, width, height, helpers = [], canvas} = {}) {
-  if (!renderer?.render || !renderer?.setSize || !renderer?.setPixelRatio || !renderer?.getSize || !renderer?.getPixelRatio) fail('渲染器不可用。');
+  if (!renderer?.render || !renderer?.setDrawingBufferSize || !renderer?.getSize || !renderer?.getPixelRatio) fail('渲染器不可用。');
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) fail('导出尺寸必须是正整数。');
   const context = renderer.getContext?.();
   if (!context?.getParameter) fail('无法读取当前设备的绘图能力，请选择较低分辨率。');
@@ -244,8 +244,7 @@ export function renderSceneCanvas({renderer, scene, camera, width, height, helpe
   try {
     if (context.isContextLost?.()) fail('图形上下文已丢失，请刷新页面后选择较低分辨率。');
     rendererLimit(context, width, height);
-    renderer.setPixelRatio(1);
-    renderer.setSize(width, height, false);
+    renderer.setDrawingBufferSize(width, height, 1);
     if (context.isContextLost?.()) fail('设备无法创建请求尺寸的绘图缓冲区，请选择较低分辨率。');
     if (context.drawingBufferWidth !== width || context.drawingBufferHeight !== height) {
       fail(`设备实际绘图缓冲区为 ${context.drawingBufferWidth} × ${context.drawingBufferHeight}，请选择较低分辨率。`);
@@ -263,7 +262,6 @@ export function renderSceneCanvas({renderer, scene, camera, width, height, helpe
     return output;
   } finally {
     helperStates.forEach(({helper, visible}) => { if (helper) helper.visible = visible; });
-    renderer.setPixelRatio(pixelRatio);
-    renderer.setSize(size.x, size.y, false);
+    renderer.setDrawingBufferSize(size.x, size.y, pixelRatio);
   }
 }

@@ -56,8 +56,8 @@ function createScreen(model) {
   model.add(screen);
   return {
     setTexture(texture, aspect) {
-      const visible = Boolean(texture);
-      if (screen.visible !== visible) {
+      const visible = Boolean(texture), changed = screen.visible !== visible;
+      if (changed) {
         for (const {mesh, visual, originalVisible} of screenMeshes) {
           mesh.visible = !visible && originalVisible;
           visual.visible = visible && originalVisible;
@@ -70,6 +70,7 @@ function createScreen(model) {
         picture.scale.set(Math.min(1, aspect / panelAspect), Math.min(1, panelAspect / aspect), 1);
       }
       screen.visible = visible;
+      return changed && screenMeshes.length > 0;
     },
     dispose() {
       for (const {mesh, visual, originalVisible} of screenMeshes) {
@@ -138,7 +139,7 @@ async function prepareMedia(media, signal) {
   media.texture.colorSpace = THREE.SRGBColorSpace;
 }
 
-function createPlayer(updateScreen, onChange, initial) {
+function createPlayer(updateScreen, onChange, onFrame, initial) {
   let current = null;
   let pending = null;
   let active = false;
@@ -146,6 +147,25 @@ function createPlayer(updateScreen, onChange, initial) {
   let wantsPlayback = true;
   let seed = initial;
   const notify = () => {if (active) onChange();};
+  let stopVideoFrames = null;
+
+  function watchVideoFrames() {
+    stopVideoFrames?.();
+    stopVideoFrames = null;
+    const video = current?.video;
+    if (!active || !video) return;
+    let frame;
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      const next = () => {onFrame(); frame = video.requestVideoFrameCallback(next);};
+      frame = video.requestVideoFrameCallback(next);
+      stopVideoFrames = () => video.cancelVideoFrameCallback(frame);
+    } else if (!video.paused && !video.ended && !video.error) {
+      // 不支持视频帧回调时，仅在视频播放期间逐帧更新纹理。
+      const next = () => {onFrame(); frame = requestAnimationFrame(next);};
+      frame = requestAnimationFrame(next);
+      stopVideoFrames = () => cancelAnimationFrame(frame);
+    }
+  }
 
   async function play() {
     const video = current?.video;
@@ -165,6 +185,7 @@ function createPlayer(updateScreen, onChange, initial) {
     current = next;
     error = '';
     if (active) updateScreen(next);
+    watchVideoFrames();
     releaseMedia(previous);
     const video = next.video;
     if (!video) return;
@@ -174,7 +195,7 @@ function createPlayer(updateScreen, onChange, initial) {
       video.muted = playback.muted;
     }
     next.workspacePauses = 0;
-    for (const event of ['playing', 'pause', 'timeupdate', 'volumechange', 'error']) {
+    for (const event of ['playing', 'pause', 'timeupdate', 'volumechange', 'error', 'seeked', 'ended']) {
       video.addEventListener(event, () => {
         if (current !== next) return;
         if (event === 'playing' && active && !video.paused) {
@@ -186,6 +207,10 @@ function createPlayer(updateScreen, onChange, initial) {
         } else if (event === 'error') {
           wantsPlayback = false;
           error = '视频播放失败，请重新选择视频或切换屏幕内容。';
+        }
+        if (active && event !== 'timeupdate' && event !== 'volumechange') {
+          if (typeof video.requestVideoFrameCallback !== 'function') watchVideoFrames();
+          onFrame();
         }
         notify();
       });
@@ -225,6 +250,7 @@ function createPlayer(updateScreen, onChange, initial) {
   return {
     setActive(value) {
       active = value;
+      watchVideoFrames();
       if (!active) {
         if (current?.video && !current.video.paused) {
           current.workspacePauses++;
@@ -247,6 +273,7 @@ function createPlayer(updateScreen, onChange, initial) {
     },
     dispose() {
       active = false;
+      watchVideoFrames();
       pending?.abort();
       const previous = current;
       current = null;
@@ -294,12 +321,16 @@ function createPlayer(updateScreen, onChange, initial) {
   };
 }
 
-export function createMonitorVideo(model, root, getWorkspace, onChange) {
+export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame, onShadowChange) {
   let screen;
   let active = null;
   let scheduled = false;
   const players = new Map();
-  const create = initial => createPlayer(media => screen.setTexture(media?.texture ?? null, media?.aspect), onChange, initial);
+  const create = initial => createPlayer(media => {
+    const changedCasters = screen.setTexture(media?.texture ?? null, media?.aspect);
+    if (changedCasters) onShadowChange();
+    else onFrame();
+  }, onChange, onFrame, initial);
 
   // 撤销会在同一轮内重新挂接对象，只在实际离开当前方案时暂停。
   function syncVisibility() {
