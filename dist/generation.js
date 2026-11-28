@@ -7,8 +7,8 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
  let config=null,requestId=null,lookedUpId=null,submitting=false,polling=false,savingKey=false;
  let configVersion=0,dialogVersion=0;
  const photos=[];
- const jobs=new Map(),autoImport=new Set(),importing=new Set();
- const pendingSubmissions=new Map(),categoryOrder=new Map();let submissionOrder=0;
+ const jobs=new Map(),autoImport=new Set(),importing=new Set(),preparedFiles=new Map();
+ const pendingSubmissions=new Map(),categoryOrder=new Map(),latestIntent=new Map(),jobGroups=new Map(),placedOrder=new Map();let submissionOrder=0;
  const dialog=$('photo-dialog'),submit=$('photo-submit'),lookup=$('photo-lookup');
  const category=$('photo-category');category.replaceChildren(new Option('自动','auto'),...REFERENCE_PROFILES.map(profile=>new Option(profile.name,profile.id)));
  function updateReference(){const profile=profileFor(category.value==='auto'?inferCategory($('photo-name').value):category.value);$('photo-reference-size').textContent=profile.name+' · '+referenceLabel(profile.sizes[profile.defaultIndex][1])+'（参考）';}
@@ -37,17 +37,34 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   $('photo-filename').textContent=photos.length?'已选 '+photos.length+' / 5 张 · '+(photos.reduce((sum,item)=>sum+item.file.size,0)/1024/1024).toFixed(1)+' MB':'尚未选择照片 · 最多 5 张';
  }
  function selectionChanged(){requestId=photos.length?crypto.randomUUID():null;lookedUpId=null;$('photo-consent').checked=false;showError('');renderPhotos();updateSubmit();}
+ function flushImports(){
+  if(submitting||dialog.open||importing.size)return;
+  for(const id of autoImport){
+   const job=jobs.get(id);
+   if(job?.status!=='ready')continue;
+   if(isInScene(id)){autoImport.delete(id);preparedFiles.delete(id);continue;}
+   void importJob(job);break;
+  }
+ }
  async function importJob(job){
-  if(importing.has(job.id))return;if(isInScene(job.id)){autoImport.delete(job.id);return;}
   importing.add(job.id);renderJobs();
   try{
-   const response=await fetch(job.modelUrl);if(!response.ok)throw new Error('GLB 尚未下载完成。');
-   const blob=await response.blob();
-   const file=new File([blob],'DeskVerse-'+job.id+'.glb',{type:'model/gltf-binary'});
+   let file=preparedFiles.get(job.id);
+   if(!file){
+    const response=await fetch(job.modelUrl);if(!response.ok)throw new Error('GLB 尚未下载完成。');
+    file=new File([await response.blob()],'DeskVerse-'+job.id+'.glb',{type:'model/gltf-binary'});
+   }
+   // 下载完成不等于可以入场：先等用户结束照片操作，再使用同组照片的最新意图。
+   if(submitting||dialog.open){preparedFiles.set(job.id,file);return;}
+   preparedFiles.delete(job.id);
+   const intent=latestIntent.get(jobGroups.get(job.id)),order=categoryOrder.get(job.id)||0;
+   if(intent&&intent.order>order)applySubmittedCategory(job.id,intent.categoryId,intent.order);
    const categoryId=photoCategories.get(job.id)||'auto';
+   $('photo-open').disabled=true;
    if(!await importModel(file,{...job,categoryId}))throw new Error('模型暂未导入，请稍后点击放入场景重试。');
+   placedOrder.set(job.id,categoryOrder.get(job.id)||0);
    autoImport.delete(job.id);toast(job.name+' 已放入场景，请确认真实尺寸。');
-  }catch(error){autoImport.delete(job.id);toast(error.message);}finally{importing.delete(job.id);renderJobs();}
+  }catch(error){autoImport.delete(job.id);toast(error.message);}finally{$('photo-open').disabled=false;importing.delete(job.id);renderJobs();flushImports();}
  }
  const placedJobs=new Map();
  function renderJobs(){
@@ -65,7 +82,7 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
    if(running(job))row.setAttribute('aria-busy','true');
    if(job.status==='ready'){
     const actions=document.createElement('div');actions.className='generation-job-actions';
-    const add=document.createElement('button');add.type='button';add.className='text-button';add.textContent=placed?'已放置':'放入场景';add.disabled=importing.has(job.id)||placed;add.onclick=()=>importJob(job);
+    const add=document.createElement('button');add.type='button';add.className='text-button';add.textContent=placed?'已放置':'放入场景';add.disabled=importing.has(job.id)||placed;add.onclick=()=>{autoImport.add(job.id);flushImports();};
     const download=document.createElement('a');download.href=job.modelUrl;download.download='DeskVerse-'+job.id+'.glb';download.textContent='下载 GLB';actions.append(add,download);row.append(actions);
    }
    if(job.status==='uncertain'){const note=document.createElement('small');note.textContent='请在 Rodin 控制台核对，避免重复扣费。';row.append(note);}
@@ -108,17 +125,17 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
      }
      if(isCurrentForm)requestId=current.id;
      if(lookedUpId===job.id)lookedUpId=current.id;
-     if(autoImport.delete(job.id))autoImport.add(current.id);
+     if(autoImport.delete(job.id)&&(!pending||pending.order>(placedOrder.get(current.id)||0)))autoImport.add(current.id);
      const known=jobs.get(current.id);
      if(known&&!running(known))current=known;
     }
     if(pending){
      pendingSubmissions.delete(job.id);
+     jobGroups.set(current.id,pending.group);
      applySubmittedCategory(current.id,pending.categoryId,pending.order);
     }
     jobs.set(current.id,current);renderJobs();updateSubmit();
     if(pending&&isCurrentForm&&dialog.open&&pending.dialogVersion===dialogVersion)showSubmissionResult(current);
-    if(current.status==='ready'&&autoImport.has(current.id))await importJob(current);
     if(['failed','uncertain'].includes(current.status))autoImport.delete(current.id);
    }
    catch(error){
@@ -127,11 +144,11 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
     else job.error=error.message;
     renderJobs();
    }
-  }}finally{polling=false;}
+  }}finally{polling=false;flushImports();}
  }
  $('photo-open').onclick=()=>{dialogVersion++;$('generation-key').value='';showError('');dialog.showModal();loadConfig();};
  $('photo-close').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{if(!dialog.open)$('generation-key').value='';});
+ dialog.addEventListener('close',()=>{if(!dialog.open){$('generation-key').value='';flushImports();}});
  $('generation-key-form').onsubmit=async event=>{
   event.preventDefault();if(!config?.csrf||submitting||savingKey)return;
   const apiKey=$('generation-key').value.trim();const message=$('generation-key-message');
@@ -157,11 +174,15 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   if((reuseOnly?lookup:submit).disabled)return;
   submitting=reuseOnly?'lookup':'generate';updateSubmit();showError('');
   // 本机查找的别名不能用于发起新的付费任务。
-  const id=reuseOnly?crypto.randomUUID():requestId,csrf=config.csrf,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder,opened=dialogVersion;let sent=false;
+  const id=reuseOnly?crypto.randomUUID():requestId,csrf=config.csrf,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder,opened=dialogVersion;let sent=false,group;
   try{
    const images=[];for(const {file} of photos)images.push(await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('照片读取失败。'));reader.readAsDataURL(file);}));
+   const imageHashes=[],encoder=new TextEncoder();
+   for(const image of images){const digest=await crypto.subtle.digest('SHA-256',encoder.encode(image));imageHashes.push(Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join(''));}
+   group=imageHashes.join(':');
    const options={method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':csrf},body:JSON.stringify({id,name,images,...(reuseOnly?{reuseOnly:true}:{confirmed:true})})};
    sent=true;const job=await api('jobs',options);
+   latestIntent.set(group,{categoryId,order});
    pendingSubmissions.delete(job.id);
    if(reuseOnly)lookedUpId=job.id;else requestId=job.id;
    const known=jobs.get(job.id);
@@ -169,20 +190,21 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
     if(dialog.open&&opened===dialogVersion)showSubmissionResult(known,reuseOnly);
     return;
    }
+   jobGroups.set(job.id,group);
    applySubmittedCategory(job.id,categoryId,order);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);renderJobs();
    if(dialog.open&&opened===dialogVersion)showSubmissionResult(job,reuseOnly);
-   if(job.status==='ready')await importJob(job);
    // 同一组照片不自动创建新编号，重复点击只查询已有任务，避免重复扣费。
   }catch(error){
    if(sent&&(!error.status||error.status>=500&&error.status!==503)){
     if(reuseOnly){if(dialog.open&&opened===dialogVersion)showError(error.message);return;}
+    latestIntent.set(group,{categoryId,order});
     const message='提交结果待核对；此页面只查询本次任务，不会自动重发。';
     jobs.set(id,{id,name,status:'submitting',imageCount:photos.length,error:message});
-    pendingSubmissions.set(id,{categoryId,order,dialogVersion:opened});autoImport.add(id);renderJobs();
+    pendingSubmissions.set(id,{categoryId,order,group,dialogVersion:opened});autoImport.add(id);renderJobs();
     if(dialog.open&&opened===dialogVersion)showError(error.message+' '+message);
    }else{if(dialog.open&&opened===dialogVersion)showError(error.message);if(!reuseOnly&&error.status===503)await loadConfig();}
   }
-  finally{submitting=false;updateSubmit();if(pendingSubmissions.has(id))void poll();}
+  finally{submitting=false;updateSubmit();if(pendingSubmissions.has(id))void poll();flushImports();}
  }
  window.addEventListener('deskverse:change',()=>{
   for(const id of jobs.keys())if(placedJobs.get(id)!==isInScene(id)){renderJobs();break;}

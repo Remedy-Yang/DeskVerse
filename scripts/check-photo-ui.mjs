@@ -37,6 +37,8 @@ let recoveryGate=new Promise(resolve=>{releaseRecovery=resolve;});
 let releaseResubmission=()=>{},resubmissionStarted;
 const resubmissionPending=new Promise(resolve=>{resubmissionStarted=resolve;});
 const resubmissionGate=new Promise(resolve=>{releaseResubmission=resolve;});
+let importRace;
+const gate=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};};
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,acceptDownloads:true});
  await context.route('**/api/generation/**',async route=>{
@@ -70,6 +72,11 @@ try{
     const existing=jobs.get(reusedId);
     return existing?route.fulfill({status:202,json:existing}):route.fulfill({status:404,json:{error:'未找到与所选照片内容和顺序一致的本机任务。'}});
    }
+   if(importRace){
+    assert.equal(configured,true);assert.equal(payload.confirmed,true);assert.deepEqual(payload.images,expectedImages);
+    importRace.aliases.push(payload.id);submissions++;
+    return route.fulfill({status:502,json:{error:'模拟提交响应丢失'}});
+   }
    if(retryLookupId){
     assert.equal(configured,true);assert.equal(payload.confirmed,true);assert.deepEqual(payload.images,[...expectedImages].reverse());
     assert.notEqual(payload.id,retryLookupId);assert.notEqual(payload.id,inFlightId);submissions++;
@@ -85,6 +92,10 @@ try{
   }
   if(path.includes('/jobs/')){
    const id=path.split('/').at(-1);
+   if(importRace?.aliases.includes(id)){
+    await (id===importRace.aliases[0]?importRace.oldAlias:importRace.newAlias).promise;
+    return route.fulfill({json:{id:reusedId,name:'恢复同组照片',status:'ready',modelUrl:'/assets/demo-lamp.glb'}});
+   }
    if(id===inFlightId)return route.fulfill({json:{id,name:'在途任务',status:failLookup?'failed':'downloading',imageCount:2,consumed:.5,error:failLookup?'GLB 超限':''}});
    if(id===requestId){
     if(++recoveryLookups===1)return route.fulfill({status:404,json:{error:'暂未找到任务'}});
@@ -167,11 +178,12 @@ try{
  await page.waitForFunction(()=>document.getElementById('generation-config').textContent==='模拟配置查询失败');
  releaseRecovery();
  assert.equal(await page.locator('#photo-error').isHidden(),true);
- await page.waitForFunction(()=>window.deskverse.getState().objects.some(item=>item.name==='保温杯测试'),null,{timeout:40000});
+ await page.waitForFunction(()=>document.querySelectorAll('.generation-job a').length===1,null,{timeout:40000});
  assert.equal(submissions,1);
  assert.equal(await page.locator('#photo-dialog').isVisible(),true);
  assert.equal(await page.locator('#generation-key').inputValue(),'新弹窗的草稿');
  await page.locator('#photo-close').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.some(item=>item.name==='保温杯测试'));
  const generated=await page.evaluate(()=>window.deskverse.getState().objects.find(item=>item.name==='保温杯测试'));
  assert.deepEqual(generated.dimensionsCm.map(n=>+n.toFixed(3)),[7.5,24,7.6]);assert.equal(generated.calibrated,false);assert.equal(generated.referenceSize.category,'cup');
  assert.equal(await page.locator('#reference-options button').count(),3);assert.equal(await page.locator('#size-chart-button').isEnabled(),true);
@@ -266,6 +278,35 @@ try{
  await page.locator('#photo-submit').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===5);
  assert.equal(submissions,4);
+ // 两次提交都未收到响应；旧任务开始下载后，新提交仍能决定最终入场类别。
+ await reload();
+ await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
+ importRace={aliases:[],oldAlias:gate(),newAlias:gate(),glb:gate(),downloading:gate()};
+ await page.route('**/assets/demo-lamp.glb',async route=>{
+  importRace.downloading.resolve();await importRace.glb.promise;
+  await route.fulfill({body:fixture,contentType:'model/gltf-binary'});
+ },{times:1});
+ await page.locator('#photo-open').click();
+ await page.locator('#photo-input').setInputFiles([firstPhoto,secondPhoto]);
+ await page.locator('#photo-category').selectOption('cup');
+ await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await page.locator('#photo-error').waitFor({state:'visible'});
+ await page.locator('#photo-close').click();importRace.oldAlias.resolve();await importRace.downloading.promise;
+ await page.locator('#photo-open').click();
+ await page.locator('[data-remove-photo="1"]').click();await page.locator('#photo-input').setInputFiles(secondPhoto);
+ await page.locator('#photo-category').selectOption('bottle');
+ await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await page.locator('#photo-error').waitFor({state:'visible'});
+ assert.equal(importRace.aliases.length,2);
+ await page.locator('#photo-close').click();importRace.glb.resolve();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.at(-1).referenceSize.category),'bottle');
+ await page.locator('#delete-object').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);
+ importRace.newAlias.resolve();
+ await page.waitForFunction(()=>document.querySelectorAll('.generation-job').length===1);
+ assert.equal(await page.locator('.generation-job button').isEnabled(),true);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.length),3);
  leavingPage=true;
  await page.close();
  const mobile=await context.newPage();await mobile.setViewportSize({width:390,height:844});mobile.on('pageerror',error=>consoleErrors.push(error.message));
@@ -276,13 +317,14 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,4);assert.ok(recoveryLookups>=3);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
+ assert.equal(submissions,6);assert.ok(recoveryLookups>=3);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
- console.log('Photo UI verified: multi-photo limits, consent, polling, import/download, stale configuration lookup, and explicit retry after a looked-up task fails.');
+ console.log('Photo UI verified: multi-photo limits, consent, stale replies, explicit retry, and latest category at scene insertion after two uncertain submissions.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
 }catch(error){
  releaseRecovery();
  releaseResubmission();
+ importRace?.oldAlias.resolve();importRace?.glb.resolve();importRace?.newAlias.resolve();
  console.error('Browser diagnostics:',consoleErrors);
  for(const context of browser.contexts())for(const page of context.pages()){
   console.error(await page.evaluate(()=>({fatal:document.getElementById('fatal-message')?.textContent,toast:document.getElementById('toast')?.textContent,objects:window.deskverse?.getState().objects.length})).catch(()=>({})));
