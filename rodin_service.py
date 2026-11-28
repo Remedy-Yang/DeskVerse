@@ -36,6 +36,10 @@ class ServiceError(Exception):
         self.uncertain = uncertain
 
 
+class RejectedKey(ServiceError):
+    pass
+
+
 def _validate_api_key(key):
     if not isinstance(key, str) or not key or len(key) > 4096:
         raise ServiceError('Rodin API 密钥格式无效。')
@@ -145,7 +149,9 @@ def provider_json(key, action, payload, content_type='application/json'):
             raise ServiceError('Rodin 返回的数据过大。', 502, uncertain=True)
         result = json.loads(data)
     except HTTPError as error:
-        messages = {401: 'Rodin 密钥无效或已撤销。', 403: 'Rodin 账户没有 API 访问权限。',
+        if error.code == 401:
+            raise RejectedKey('Rodin 密钥无效或已撤销。', 502) from None
+        messages = {403: 'Rodin 账户没有 API 访问权限。',
                     402: 'Rodin API 额度不足。', 429: 'Rodin 当前请求过多，请稍后查询。'}
         raise ServiceError(messages.get(error.code, 'Rodin 请求失败，请在控制台核对任务。'), 502,
                            uncertain=error.code >= 500 or 300 <= error.code < 400)
@@ -205,6 +211,7 @@ class RodinService:
         self.models.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.refreshing = set()
+        self.key_rejected = False
         self.session_key = False
         # 上次进程中断时，不能判断上游是否扣费，保留记录并禁止自动重发。
         for path in self.jobs.glob('*.json'):
@@ -232,12 +239,12 @@ class RodinService:
 
     def config(self):
         with self.lock:
-            return bool(self.key), self.session_key
+            return bool(self.key) and not self.key_rejected, self.session_key
 
     def set_api_key(self, key):
         _validate_api_key(key)
         with self.lock:
-            if self.key and key != self.key:
+            if self.key and key != self.key and not self.key_rejected:
                 current = key_fingerprint(self.key)
                 for path in self.jobs.glob('*.json'):
                     job = json.loads(path.read_text(encoding='utf-8'))
@@ -245,6 +252,7 @@ class RodinService:
                             and job['status'] in ('submitting', *REFRESHABLE)):
                         raise ServiceError('当前密钥有进行中的任务，完成后才能更换。', 409)
             self.key = key
+            self.key_rejected = False
             self.session_key = True
 
     @staticmethod
@@ -272,6 +280,8 @@ class RodinService:
         with self.lock:
             if not self.key:
                 raise ServiceError('尚未配置 Rodin API 密钥。', 503)
+            if self.key_rejected:
+                raise ServiceError('Rodin 已拒绝当前密钥，请重新配置。', 503)
             key = self.key
             alias = self.jobs / (job_id + '.alias')
             if alias.is_file() or (self.jobs / (job_id + '.json')).is_file():
@@ -296,6 +306,7 @@ class RodinService:
             return self.public(job)
 
     def _submit_job(self, job, images, key):
+        rejected = False
         try:
             body, content_type = multipart_image(images)
             result = provider_json(key, 'rodin', body, content_type)
@@ -305,16 +316,19 @@ class RodinService:
             updates = dict(status='queued', task_uuid=result['uuid'],
                            subscription_key=subscription['subscription_key'], consumed=result.get('consumed'))
         except ServiceError as error:
+            rejected = isinstance(error, RejectedKey)
             updates = dict(status='uncertain' if error.uncertain else 'failed', error=str(error))
         except Exception:
             updates = dict(status='uncertain', error='提交期间发生异常，请先在 Rodin 控制台核对任务。')
         with self.lock:
+            if rejected and self.key == key:
+                self.key_rejected = True
             job.update(updates)
             self.save(job)
 
     def advance_jobs(self):
         with self.lock:
-            if not self.key:
+            if not self.key or self.key_rejected:
                 return
             active = [job['id'] for job in self.list_jobs()
                       if job['status'] in REFRESHABLE]
@@ -331,6 +345,8 @@ class RodinService:
             if job['status'] in REFRESHABLE and (
                     not self.key or fingerprint and fingerprint != key_fingerprint(self.key)):
                 job['error'] = '任务已暂停，请重新启用提交任务时使用的 Rodin API 密钥。'
+            elif job['status'] in REFRESHABLE and self.key_rejected:
+                job['error'] = 'Rodin 已拒绝当前密钥，请重新配置后继续查询。'
             return self.public(job)
 
     def refresh(self, job_id):
@@ -339,12 +355,13 @@ class RodinService:
             job_id = job['id']
             key = self.key
             fingerprint = job.get('keyFingerprint')
-            if (job['status'] not in REFRESHABLE or not key
+            if (job['status'] not in REFRESHABLE or not key or self.key_rejected
                     or fingerprint and fingerprint != key_fingerprint(key)
                     or job_id in self.refreshing or time.time() - job.get('checked', 0) < 5):
                 return self.public(job)
             self.refreshing.add(job_id)
         try:
+            rejected = False
             job['checked'] = time.time()
             try:
                 if job['status'] != 'downloading':
@@ -377,12 +394,15 @@ class RodinService:
                     temporary.replace(path)
                     job.update(status='ready', error='')
             except (ServiceError, HTTPException) as error:
+                rejected = isinstance(error, RejectedKey)
                 job['error'] = str(error) if isinstance(error, ServiceError) else '连接中断，将稍后重试查询或下载。'
                 if isinstance(error, ServiceError) and error.status == 413:
                     job['status'] = 'failed'
             except OSError:
                 job['error'] = '无法保存模型，请检查磁盘剩余空间后重试下载。'
             with self.lock:
+                if rejected and self.key == key:
+                    self.key_rejected = True
                 self.save(job)
                 return self.public(job)
         finally:

@@ -253,6 +253,27 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
             self.assertEqual(provider.call_args.args[0], 'test-only-key')
 
+    def test_rejected_key_can_be_corrected_without_resubmitting_legacy_job(self):
+        job_id = self.submitted()
+        job = self.service.load(job_id)
+        del job['keyFingerprint']
+        self.service.save(job)
+        restarted = RodinService(self.temporary.name, '')
+        restarted.set_api_key('mistyped-key')
+        with patch('rodin_service.build_opener') as opener:
+            open_request = opener.return_value.open
+            open_request.side_effect = HTTPError('https://api.hyper3d.ai/', 401, 'Unauthorized', {}, None)
+            restarted.advance_jobs()
+            self.assertFalse(restarted.config()[0])
+            self.assertEqual(restarted.job_status(job_id)['status'], 'queued')
+            restarted.advance_jobs()
+            open_request.assert_called_once()
+        restarted.set_api_key('test-only-key')
+        with patch('rodin_service.time.time', return_value=restarted.load(job_id)['checked'] + 6), \
+             patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
+            self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
+            provider.assert_called_once_with('test-only-key', 'status', {'subscription_key': 'private-subscription'})
+
 
     def test_task_subscriptions_are_never_returned_to_browser(self):
         job_id = self.submitted()

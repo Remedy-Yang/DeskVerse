@@ -30,7 +30,7 @@ const jobs=new Map(),polls=new Map(),consoleErrors=[];
 const reusedId='00000000-0000-4000-8000-000000000123';let requestId,recoveryLookups=0;
 let failNextConfig=false;
 let releaseRecovery;
-const recoveryGate=new Promise(resolve=>{releaseRecovery=resolve;});
+let recoveryGate=new Promise(resolve=>{releaseRecovery=resolve;});
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,acceptDownloads:true});
  await context.route('**/api/generation/**',async route=>{
@@ -48,6 +48,10 @@ try{
   if(path.endsWith('/jobs')&&request.method()==='GET'){historyReads++;return route.fulfill({json:{jobs:[...jobs.values()]}});}
   if(path.endsWith('/jobs')&&request.method()==='POST'){
    assert.equal(configured,true);submissions++;const payload=request.postDataJSON();assert.equal(payload.confirmed,true);assert.equal('image' in payload,false);assert.deepEqual(payload.images,expectedImages);assert.equal(payload.images.length,2);assert.equal(request.headers()['x-deskverse-token'],'mock-only');
+   if(submissions===3){
+    const existing=jobs.get(reusedId);existing.status='ready';existing.modelUrl='/assets/demo-lamp.glb';
+    return route.fulfill({status:202,json:existing});
+   }
    requestId=payload.id;const job={id:reusedId,name:payload.name,imageCount:payload.images.length,status:'submitting',consumed:.5,created:Date.now()/1000,error:''};jobs.set(job.id,job);return route.fulfill({status:502,json:{error:'模拟提交响应丢失'}});
   }
   if(path.includes('/jobs/')){
@@ -135,10 +139,26 @@ try{
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4,null,{timeout:15000});
  await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
  assert.equal(await page.locator('.generation-job').count(),0);assert.equal(submissions,1);
+ // 旧别名晚于同组照片的再次提交；已删除的模型不能被旧回复放回来。
+ recoveryGate=new Promise(resolve=>{releaseRecovery=resolve;});recoveryLookups=0;
+ await page.locator('#photo-open').click();
+ await page.locator('#photo-input').setInputFiles([firstPhoto,secondPhoto]);
+ await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await page.locator('#photo-error').waitFor({state:'visible'});
+ await page.locator('[data-remove-photo="1"]').click();
+ await page.locator('#photo-input').setInputFiles(secondPhoto);
+ await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
+ await page.locator('#delete-object').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);
+ releaseRecovery();
+ await page.waitForFunction(()=>document.querySelectorAll('.generation-job').length===1);
+ assert.equal(await page.locator('.generation-job button').isEnabled(),true);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.length),3);
  // 未确认提交的表单取消后不产生调用。
  await page.locator('#photo-open').click();if(!await settings.evaluate(element=>element.open))await settings.locator('summary').click();
  await page.locator('#generation-key').fill('must-clear-on-close');await page.locator('#photo-close').click();
- assert.equal(await page.locator('#generation-key').inputValue(),'');assert.equal(submissions,1);assert.equal(keySaves,1);
+ assert.equal(await page.locator('#generation-key').inputValue(),'');assert.equal(submissions,3);assert.equal(keySaves,1);
  await page.close();
  const mobile=await context.newPage();await mobile.setViewportSize({width:390,height:844});mobile.on('pageerror',error=>consoleErrors.push(error.message));
  await mobile.goto(base,{waitUntil:'networkidle'});
@@ -148,7 +168,7 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,1);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
+ assert.equal(submissions,3);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
  console.log('Photo UI verified: multi-photo limits, session key and consent, exact ordered payload, one submission, polling, auto/manual import, byte-exact download, empty history after reload and reopen, desktop/mobile screenshots.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);

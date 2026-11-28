@@ -89,6 +89,10 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
     const pending=pendingSubmissions.get(job.id),isCurrentForm=requestId===job.id;
     if(current.id!==job.id){
      jobs.delete(job.id);
+     if(pending&&pending.order<(categoryOrder.get(current.id)||0)){
+      pendingSubmissions.delete(job.id);autoImport.delete(job.id);renderJobs();
+      continue;
+     }
      if(isCurrentForm)requestId=current.id;
      if(autoImport.delete(job.id))autoImport.add(current.id);
      const known=jobs.get(current.id);
