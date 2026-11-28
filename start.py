@@ -91,7 +91,7 @@ class Handler(SimpleHTTPRequestHandler):
             if path == '/api/generation/jobs':
                 return self.json_response({'jobs': self.service.list_jobs()})
             if path.startswith('/api/generation/jobs/'):
-                return self.json_response(self.service.refresh(path.rsplit('/', 1)[1]))
+                return self.json_response(self.service.job_status(path.rsplit('/', 1)[1]))
             if path.startswith('/api/generation/models/') and path.endswith('.glb'):
                 model = self.service.model_path(path.rsplit('/', 1)[1][:-4])
                 return self.serve_glb(model, attachment=True)

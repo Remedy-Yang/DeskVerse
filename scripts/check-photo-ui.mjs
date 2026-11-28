@@ -28,6 +28,7 @@ const browser=await chromium.launch({channel:'chrome',headless:true});
 let submissions=0,historyReads=0;
 const jobs=new Map(),polls=new Map(),consoleErrors=[];
 const reusedId='00000000-0000-4000-8000-000000000123';let requestId,recoveryLookups=0;
+let failNextConfig=false;
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,acceptDownloads:true});
  await context.route('**/api/generation/**',async route=>{
@@ -36,7 +37,10 @@ try{
    if(request.method()==='POST'){
     assert.equal(request.headers()['x-deskverse-token'],'mock-only');
     assert.deepEqual(request.postDataJSON(),{apiKey:testKey});configured=true;keySaves++;
-   }else assert.equal(request.method(),'GET');
+   }else{
+    assert.equal(request.method(),'GET');
+    if(failNextConfig){failNextConfig=false;return route.fulfill({status:503,json:{error:'模拟配置查询失败'}});}
+   }
    return route.fulfill({json:config()});
   }
   if(path.endsWith('/jobs')&&request.method()==='GET'){historyReads++;return route.fulfill({json:{jobs:[...jobs.values()]}});}
@@ -98,7 +102,10 @@ try{
  await page.locator('#photo-submit').click();
  await page.locator('#photo-error').waitFor({state:'visible'});
  await page.locator('#photo-close').click();
+ failNextConfig=true;await page.locator('#photo-open').click();
+ await page.waitForFunction(()=>document.getElementById('generation-config').textContent==='模拟配置查询失败');
  await page.locator('#photo-dialog').waitFor({state:'hidden'});
+ assert.equal(await page.locator('#photo-error').isHidden(),true);
  await page.waitForFunction(()=>window.deskverse.getState().objects.some(item=>item.name==='保温杯测试'),null,{timeout:40000});
  assert.equal(submissions,1);
  const generated=await page.evaluate(()=>window.deskverse.getState().objects.find(item=>item.name==='保温杯测试'));
@@ -135,7 +142,7 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,1);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!error.includes('status of 502')&&!error.includes('status of 404')),[]);
+ assert.equal(submissions,1);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
  console.log('Photo UI verified: multi-photo limits, session key and consent, exact ordered payload, one submission, polling, auto/manual import, byte-exact download, empty history after reload and reopen, desktop/mobile screenshots.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);

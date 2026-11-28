@@ -2,6 +2,7 @@ import base64
 from email import policy
 from email.parser import BytesParser
 from functools import partial
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -157,6 +158,54 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
         self.service.set_api_key('another-test-key')
 
+    def test_slow_background_download_does_not_block_job_reads(self):
+        job_id = self.submitted()
+        started, release, queried = threading.Event(), threading.Event(), threading.Event()
+        def download(_):
+            started.set()
+            release.wait(2)
+            return b'glTF-result'
+        def query():
+            self.service.config()
+            self.service.job_status(job_id)
+            self.service.refresh(job_id)
+            queried.set()
+        responses = [{'jobs': [{'status': 'Done'}]},
+                     {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]
+        with patch('rodin_service.provider_json', side_effect=responses) as provider, \
+             patch('rodin_service.download_glb', side_effect=download):
+            worker = threading.Thread(target=self.service.advance_jobs, daemon=True)
+            reader = threading.Thread(target=query, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(started.wait(1))
+                reader.start()
+                self.assertTrue(queried.wait(1), '本机读取与同任务去重不能等待上游下载')
+            finally:
+                release.set()
+                worker.join(2)
+                if reader.ident is not None:
+                    reader.join(2)
+            self.assertEqual(provider.call_count, 2)
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
+
+    def test_incomplete_glb_response_retries_download_only(self):
+        job_id = self.submitted()
+        fixture = b'glTF\x02\0\0\0\x14\0\0\0' + bytes(8)
+        result = {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]}, result, result]) as provider, \
+             patch('rodin_service.socket.getaddrinfo', return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]), \
+             patch('rodin_service.build_opener') as opener:
+            opener.return_value.open.return_value.__enter__.return_value.read.side_effect = [IncompleteRead(b'partial'), fixture]
+            self.service.advance_jobs()
+            job = self.service.load(job_id)
+            self.assertEqual(job['status'], 'downloading')
+            job['checked'] = 0
+            self.service.save(job)
+            self.service.advance_jobs()
+            self.assertEqual([call.args[1] for call in provider.call_args_list], ['status', 'download', 'download'])
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), fixture)
+
     def test_multi_image_fingerprint_distinguishes_order_content_and_count(self):
         first = self.payload([PNG, PNG + b'-second'])
         job_id = self.submitted(first)
@@ -181,7 +230,11 @@ class ServiceTests(unittest.TestCase):
 
     def test_session_key_can_be_restored_after_restart_with_pending_jobs(self):
         job_id = self.submitted()
-        restarted = RodinService(self.temporary.name, '')
+        restarted = RodinService(self.temporary.name, 'startup-key')
+        with patch('rodin_service.provider_json') as provider:
+            restarted.advance_jobs()
+            provider.assert_not_called()
+        self.assertIn('已暂停', restarted.job_status(job_id)['error'])
         restarted.set_api_key('test-only-key')
         with patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
             self.assertEqual(restarted.refresh(job_id)['status'], 'generating')

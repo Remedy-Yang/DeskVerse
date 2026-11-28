@@ -3,7 +3,9 @@ import base64
 import binascii
 import hashlib
 import ipaddress
+from http.client import HTTPException
 import json
+import logging
 import os
 from pathlib import Path
 import socket
@@ -20,6 +22,11 @@ MAX_TOTAL_IMAGE_BYTES = 40 * 1024 * 1024
 MAX_IMAGE_COUNT = 5
 MAX_MODEL_BYTES = 80 * 1024 * 1024
 API_BASE = 'https://api.hyper3d.com/api/v2/'
+REFRESHABLE = ('queued', 'generating', 'downloading')
+
+
+def key_fingerprint(key):
+    return hashlib.sha256(key.encode('utf-8')).hexdigest()
 
 
 class ServiceError(Exception):
@@ -142,7 +149,7 @@ def provider_json(key, action, payload, content_type='application/json'):
                     402: 'Rodin API 额度不足。', 429: 'Rodin 当前请求过多，请稍后查询。'}
         raise ServiceError(messages.get(error.code, 'Rodin 请求失败，请在控制台核对任务。'), 502,
                            uncertain=error.code >= 500 or 300 <= error.code < 400)
-    except (URLError, TimeoutError, OSError):
+    except (URLError, TimeoutError, OSError, HTTPException):
         raise ServiceError('连接 Rodin 超时或网络不可用；不会自动重新提交付费任务。', 502, uncertain=True)
     except (ValueError, UnicodeError):
         raise ServiceError('Rodin 返回的数据无法解析，请在控制台核对任务。', 502, uncertain=True)
@@ -179,7 +186,7 @@ def download_glb(url):
             raise ServiceError('拒绝访问内网下载地址。', 502)
         with build_opener(NoRedirect).open(Request(url), timeout=90) as response:
             data = response.read(MAX_MODEL_BYTES + 1)
-    except (URLError, OSError, ValueError):
+    except (URLError, OSError, ValueError, HTTPException):
         raise ServiceError('GLB 下载失败，可重试下载；不会重新生成模型。', 502)
     if len(data) > MAX_MODEL_BYTES:
         raise ServiceError('生成的 GLB 超过 80 MB，请在 Rodin 控制台简化模型。', 413)
@@ -197,6 +204,7 @@ class RodinService:
         self.jobs.mkdir(parents=True, exist_ok=True)
         self.models.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.refreshing = set()
         self.session_key = False
         # 上次进程中断时，不能判断上游是否扣费，保留记录并禁止自动重发。
         for path in self.jobs.glob('*.json'):
@@ -230,10 +238,12 @@ class RodinService:
         _validate_api_key(key)
         with self.lock:
             if self.key and key != self.key:
-                active = ('submitting', 'queued', 'generating', 'downloading')
-                if any(json.loads(path.read_text(encoding='utf-8')).get('status') in active
-                       for path in self.jobs.glob('*.json')):
-                    raise ServiceError('有进行中的任务，完成后才能更换 Rodin API 密钥。', 409)
+                current = key_fingerprint(self.key)
+                for path in self.jobs.glob('*.json'):
+                    job = json.loads(path.read_text(encoding='utf-8'))
+                    if (job.get('keyFingerprint') == current
+                            and job['status'] in ('submitting', *REFRESHABLE)):
+                        raise ServiceError('当前密钥有进行中的任务，完成后才能更换。', 409)
             self.key = key
             self.session_key = True
 
@@ -278,6 +288,7 @@ class RodinService:
                     return self.public(existing)
             job = {'id': job_id, 'name': str(payload.get('name') or '照片模型')[:80],
                    'status': 'submitting', 'created': time.time(), 'fingerprint': fingerprint,
+                   'keyFingerprint': key_fingerprint(key),
                    'imageCount': len(images), 'error': '', 'consumed': None, 'checked': 0}
             self.save(job)
             worker = threading.Thread(target=self._submit_job, args=(job, images, key), daemon=True)
@@ -306,21 +317,38 @@ class RodinService:
             if not self.key:
                 return
             active = [job['id'] for job in self.list_jobs()
-                      if job['status'] in ('queued', 'generating', 'downloading')]
+                      if job['status'] in REFRESHABLE]
         for job_id in active:
-            self.refresh(job_id)
+            try:
+                self.refresh(job_id)
+            except Exception:
+                logging.exception('无法更新本机建模任务 %s', job_id)
+
+    def job_status(self, job_id):
+        with self.lock:
+            job = self.load(job_id)
+            fingerprint = job.get('keyFingerprint')
+            if job['status'] in REFRESHABLE and (
+                    not self.key or fingerprint and fingerprint != key_fingerprint(self.key)):
+                job['error'] = '任务已暂停，请重新启用提交任务时使用的 Rodin API 密钥。'
+            return self.public(job)
 
     def refresh(self, job_id):
         with self.lock:
             job = self.load(job_id)
-            if job['status'] not in ('queued', 'generating', 'downloading'):
+            job_id = job['id']
+            key = self.key
+            fingerprint = job.get('keyFingerprint')
+            if (job['status'] not in REFRESHABLE or not key
+                    or fingerprint and fingerprint != key_fingerprint(key)
+                    or job_id in self.refreshing or time.time() - job.get('checked', 0) < 5):
                 return self.public(job)
-            if time.time() - job.get('checked', 0) < 5:
-                return self.public(job)
+            self.refreshing.add(job_id)
+        try:
             job['checked'] = time.time()
             try:
                 if job['status'] != 'downloading':
-                    response = provider_json(self.key, 'status', {'subscription_key': job['subscription_key']})
+                    response = provider_json(key, 'status', {'subscription_key': job['subscription_key']})
                     entries = response.get('jobs')
                     if not isinstance(entries, list) or not entries or any(not isinstance(entry, dict) for entry in entries):
                         raise ServiceError('Rodin 返回了无效的状态，将稍后重新查询。', 502)
@@ -335,7 +363,7 @@ class RodinService:
                         job['status'] = 'generating' if 'Generating' in statuses else 'queued'
                         job['error'] = ''
                 if job['status'] == 'downloading':
-                    result = provider_json(self.key, 'download', {'task_uuid': job['task_uuid']})
+                    result = provider_json(key, 'download', {'task_uuid': job['task_uuid']})
                     items = result.get('list')
                     if not isinstance(items, list):
                         raise ServiceError('Rodin 尚未返回文件列表，稍后将重试下载。', 502)
@@ -348,14 +376,18 @@ class RodinService:
                     temporary.write_bytes(model)
                     temporary.replace(path)
                     job.update(status='ready', error='')
-            except ServiceError as error:
-                job['error'] = str(error)
-                if error.status == 413:
+            except (ServiceError, HTTPException) as error:
+                job['error'] = str(error) if isinstance(error, ServiceError) else '连接中断，将稍后重试查询或下载。'
+                if isinstance(error, ServiceError) and error.status == 413:
                     job['status'] = 'failed'
             except OSError:
                 job['error'] = '无法保存模型，请检查磁盘剩余空间后重试下载。'
-            self.save(job)
-            return self.public(job)
+            with self.lock:
+                self.save(job)
+                return self.public(job)
+        finally:
+            with self.lock:
+                self.refreshing.remove(job_id)
 
     def model_path(self, job_id):
         with self.lock:
