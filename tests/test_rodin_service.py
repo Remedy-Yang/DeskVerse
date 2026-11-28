@@ -240,6 +240,19 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
             self.assertEqual(provider.call_args.args[0], 'test-only-key')
 
+    def test_legacy_pending_job_protects_current_key(self):
+        job_id = self.submitted()
+        job = self.service.load(job_id)
+        del job['keyFingerprint']
+        self.service.save(job)
+        restarted = RodinService(self.temporary.name, 'test-only-key')
+        with self.assertRaises(ServiceError) as caught:
+            restarted.set_api_key('other-key')
+        self.assertEqual(caught.exception.status, 409)
+        with patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
+            self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
+            self.assertEqual(provider.call_args.args[0], 'test-only-key')
+
 
     def test_task_subscriptions_are_never_returned_to_browser(self):
         job_id = self.submitted()

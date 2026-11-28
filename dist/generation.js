@@ -140,6 +140,7 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
    const images=[];for(const {file} of photos)images.push(await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('照片读取失败。'));reader.readAsDataURL(file);}));
    const options={method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':csrf},body:JSON.stringify({id,name,images,confirmed:true})};
    sent=true;const job=await api('jobs',options);
+   pendingSubmissions.delete(job.id);
    requestId=job.id;applySubmittedCategory(job.id,categoryId,order);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);renderJobs();
    showSubmissionResult(job);if(job.status==='ready')await importJob(job);
    // 同一组照片不自动创建新编号，重复点击只查询已有任务，避免重复扣费。

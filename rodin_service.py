@@ -241,7 +241,7 @@ class RodinService:
                 current = key_fingerprint(self.key)
                 for path in self.jobs.glob('*.json'):
                     job = json.loads(path.read_text(encoding='utf-8'))
-                    if (job.get('keyFingerprint') == current
+                    if (job.get('keyFingerprint') in (None, current)
                             and job['status'] in ('submitting', *REFRESHABLE)):
                         raise ServiceError('当前密钥有进行中的任务，完成后才能更换。', 409)
             self.key = key
