@@ -327,6 +327,47 @@ try{
  await page.locator('.generation-job button').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
  assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.at(-1).referenceSize.category),'mug');
+ // 用真实导出文件恢复照片模型，页面任务列表仍为空。
+ const [layoutDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);
+ const layoutStream=await layoutDownload.createReadStream();const layoutChunks=[];
+ for await(const chunk of layoutStream)layoutChunks.push(chunk);
+ await reload();
+ await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
+ await page.locator('[data-workspace="b"]').click();await page.locator('[data-workspace="a"]').click();
+ await page.locator('#layout-input').setInputFiles([
+  {name:layoutDownload.suggestedFilename(),mimeType:'application/json',buffer:Buffer.concat(layoutChunks)},
+  {name:'DeskVerse-'+reusedId+'.glb',mimeType:'model/gltf-binary',buffer:fixture}
+ ]);
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4&&document.getElementById('loading').hidden);
+ assert.equal(await page.locator('.generation-job').count(),0);
+ const restoredId=await page.evaluate(source=>window.deskverse.getState().objects.find(item=>item.sourceFile===source).id,'DeskVerse-'+reusedId+'.glb');
+ await page.evaluate(id=>window.deskverse.select(id),restoredId);
+ importRace.oldAlias=gate();importRace.aliases.length=0;
+ await page.locator('#photo-open').click();
+ await page.locator('#photo-input').setInputFiles([firstPhoto,secondPhoto]);
+ await page.locator('#photo-name').fill('保温杯测试');await lookup.click();
+ await page.locator('#photo-error').waitFor({state:'visible'});await page.locator('#photo-close').click();
+ await page.locator('#reference-category').selectOption('mouse');
+ await page.locator('#delete-object').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);
+ importRace.oldAlias.resolve();
+ await page.locator('.generation-job a').waitFor({state:'visible'});
+ assert.equal(await page.locator('.generation-job button').isEnabled(),true);
+ await page.locator('.generation-job button').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.at(-1).referenceSize.category),'mouse');
+ // 在 B 请求手动放置，等待 GLB 时往返 A/B 不应取消该操作。
+ importRace.glb=gate();importRace.downloading=gate();
+ await page.route('**/assets/demo-lamp.glb',async route=>{
+  importRace.downloading.resolve();await importRace.glb.promise;
+  await route.fulfill({body:fixture,contentType:'model/gltf-binary'});
+ },{times:1});
+ await page.locator('[data-workspace="b"]').click();
+ await page.locator('.generation-job button').click();await importRace.downloading.promise;
+ await page.locator('[data-workspace="a"]').click();
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.length),4);
+ await page.locator('[data-workspace="b"]').click();importRace.glb.resolve();
+ await page.waitForFunction(()=>{const state=window.deskverse.getState();return state.workspace.id==='b'&&state.objects.length===4;});
  leavingPage=true;
  await page.close();
  const mobile=await context.newPage();await mobile.setViewportSize({width:390,height:844});mobile.on('pageerror',error=>consoleErrors.push(error.message));
@@ -337,9 +378,9 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,6);assert.equal(localLookups,5);assert.ok(recoveryLookups>=3);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
+ assert.equal(submissions,6);assert.equal(localLookups,6);assert.ok(recoveryLookups>=3);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
- console.log('Photo UI verified: consent, alias recovery, lookup preview/category agreement, and protection of manual recategorization and deletion after late replies.');
+ console.log('Photo UI verified: consent, alias recovery, lookup category, restored layout deletion and manual category, and queued placement across A/B switches.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
 }catch(error){
  releaseRecovery();

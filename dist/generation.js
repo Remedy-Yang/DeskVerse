@@ -3,9 +3,10 @@ const $=id=>document.getElementById(id);
 const labels={submitting:'提交中',queued:'排队中',generating:'正在建模',downloading:'下载中',ready:'GLB 已就绪',failed:'生成失败',uncertain:'提交结果待核对'};
 const running=job=>['submitting','queued','generating','downloading'].includes(job.status);
 
-export async function initPhotoGeneration({importModel,isInScene,photoCategories,nextPhotoAction,toast}){
+export async function initPhotoGeneration({importModel,photoCategories,nextPhotoAction,toast}){
  let config=null,requestId=null,lookedUpId=null,submitting=false,polling=false,savingKey=false;
  let configVersion=0,dialogVersion=0;
+ let workspaceId,scenePhotos=new Set();
  const photos=[];
  const jobs=new Map(),placements=new Map(),importing=new Set(),preparedFiles=new Map();
  const pendingSubmissions=new Map(),latestIntent=new Map(),jobGroups=new Map(),removedThrough=new Map();
@@ -46,7 +47,7 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   for(const id of placements.keys()){
    const job=jobs.get(id);
    if(job?.status!=='ready')continue;
-   if(isInScene(id)){placements.delete(id);preparedFiles.delete(id);continue;}
+   if(scenePhotos.has(id)){placements.delete(id);preparedFiles.delete(id);continue;}
    void importJob(job);break;
   }
  }
@@ -58,7 +59,7 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
     const response=await fetch(job.modelUrl);if(!response.ok)throw new Error('GLB 尚未下载完成。');
     file=new File([await response.blob()],'DeskVerse-'+job.id+'.glb',{type:'model/gltf-binary'});
    }
-   if(!placements.has(job.id)||isInScene(job.id)){placements.delete(job.id);preparedFiles.delete(job.id);return;}
+   if(!placements.has(job.id)||scenePhotos.has(job.id)){placements.delete(job.id);preparedFiles.delete(job.id);return;}
    // 下载完成不等于可以入场：先等用户结束照片操作，再使用同组照片的最新意图。
    if(submitting||dialog.open){preparedFiles.set(job.id,file);return;}
    preparedFiles.delete(job.id);
@@ -71,12 +72,10 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
    placements.delete(job.id);toast(job.name+' 已放入场景，请确认真实尺寸。');
   }catch(error){placements.delete(job.id);toast(error.message);}finally{$('photo-open').disabled=false;importing.delete(job.id);renderJobs();flushImports();}
  }
- const placedJobs=new Map();
  function renderJobs(){
   const list=$('generation-jobs');list.replaceChildren();
-  placedJobs.clear();
   for(const job of jobs.values()){
-   const placed=isInScene(job.id);placedJobs.set(job.id,placed);
+   const placed=scenePhotos.has(job.id);
    const row=document.createElement('div');row.className='generation-job';
    const title=document.createElement('strong');title.textContent=job.name;
    const status=document.createElement('span');status.className='generation-job-status';status.textContent=importing.has(job.id)?'正在放入场景':placed?'已在场景中':labels[job.status]||'等待查询';
@@ -208,13 +207,21 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   }
   finally{submitting=false;updateSubmit();if(pendingSubmissions.has(id))void poll();flushImports();}
  }
- window.addEventListener('deskverse:change',()=>{
-  let changed=false;
-  for(const [id,wasPlaced] of placedJobs){
-   const placed=isInScene(id);if(placed===wasPlaced)continue;
-   changed=true;
-   if(!placed){removedThrough.set(id,nextPhotoAction());placements.delete(id);preparedFiles.delete(id);}
+ window.addEventListener('deskverse:change',({detail})=>{
+  const current=new Set();
+  for(const {sourceFile} of detail.objects){
+   const match=/^DeskVerse-([a-f0-9-]{36})\.glb$/.exec(sourceFile);
+   if(match)current.add(match[1]);
   }
+  // 比较同一方案的对象，包含通过布局恢复、尚未出现在任务列表中的模型。
+  const sameWorkspace=workspaceId===detail.workspace.id;
+  let changed=scenePhotos.size!==current.size;
+  for(const id of scenePhotos){
+   if(current.has(id))continue;
+   changed=true;
+   if(sameWorkspace){removedThrough.set(id,nextPhotoAction());placements.delete(id);preparedFiles.delete(id);}
+  }
+  workspaceId=detail.workspace.id;scenePhotos=current;
   if(changed)renderJobs();
  });
  window.addEventListener('beforeunload',()=>{for(const {url} of photos)URL.revokeObjectURL(url);});

@@ -265,7 +265,7 @@ function renderReferenceSizes(record){
  $('reference-note').textContent=record.baseSize.toArray().some(value=>value<1e-8)?'零厚度模型，无法估算厚度':'参考值，非照片测量尺寸';
  if(!record.calibrated&&record.referenceSizeIndex!==null&&record.referenceSizeIndex!==undefined)$('size-note').textContent='常见参考尺寸，尚未按实物校准。';
 }
-$('reference-category').onchange=event=>mutate(record=>{record.referenceCategoryId=event.target.value;applyCommonSize(record,profileFor(record.referenceCategoryId).defaultIndex);if(photoCategories.has(record.photoJobId))photoCategories.set(record.photoJobId,{categoryId:record.referenceCategoryId,order:nextPhotoAction()});});
+$('reference-category').onchange=event=>mutate(record=>{record.referenceCategoryId=event.target.value;applyCommonSize(record,profileFor(record.referenceCategoryId).defaultIndex);if(record.photoJobId)photoCategories.set(record.photoJobId,{categoryId:record.referenceCategoryId,order:nextPhotoAction()});});
 $('orient-model').onclick=()=>mutate(record=>{const bottom=boundsOf(record.root).min.y;orientRecord(record,record.referenceCategoryId);record.root.rotation.x=0;record.root.rotation.z=0;placeOnSurface(record.root,bottom);});
 for(const axis of ['x','z'])$('orient-'+axis).onclick=()=>mutate(record=>{rotateRecord(record,axis);record.referenceSizeIndex=null;});
 async function recognizeSizeChart(file){
@@ -741,7 +741,7 @@ updatePlacement();checkpoint();setMode('translate');
 $('model-library-count').textContent=String(MODEL_ASSETS.length);
 modelLibrary=initModelLibrary({container:$('model-library'),loader,onAdd:addLibraryAsset,onError:error=>toast(error.message)});
 window.addEventListener('beforeunload',()=>modelLibrary.dispose(),{once:true});
-initPhotoGeneration({toast,photoCategories,nextPhotoAction,isInScene:id=>activeIds.some(idInScene=>records.get(idInScene).sourceFile==='DeskVerse-'+id+'.glb'),importModel:async(file,job)=>{
+initPhotoGeneration({toast,photoCategories,nextPhotoAction,importModel:async(file,job)=>{
  if(busy)throw new Error('场景正在载入其他模型，请稍后再放入。');
  await importFiles([file],'item',{name:job.name,categoryId:job.categoryId,photoGenerated:true,photoJobId:job.id});const record=activeIds.map(id=>records.get(id)).find(record=>record.sourceFile===file.name);
  if(!record)return false;record.name=job.name;renderList();inspector();emit();checkpoint();return true;
