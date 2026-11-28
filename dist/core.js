@@ -37,15 +37,50 @@ export function normalizeModel(model, targetSize) {
   root.updateMatrixWorld(true);
   return {root,baseSize:size};
 }
+const exactMeshBounds=new WeakMap();
+const staticBoundsGeometry=new WeakSet();
+
+// 模型准备完成后登记几何。其余调用者仍可直接修改 CPU 顶点并立即测量。
+export function cacheStaticBounds(root){
+  root.traverse(object=>{if(object.isMesh&&object.geometry)staticBoundsGeometry.add(object.geometry);});
+}
+
+// 只缓存未变形网格在当前世界矩阵下的精确顶点范围。
+function expandStaticMesh(box,mesh,geometry,position){
+  const version=position.data?.version??position.version;
+  let entry=exactMeshBounds.get(mesh);
+  if(!entry){
+    entry={matrix:new THREE.Matrix4(),box:new THREE.Box3()};
+    exactMeshBounds.set(mesh,entry);
+  }
+  if(entry.geometry!==geometry||entry.position!==position||entry.version!==version||!entry.matrix.equals(mesh.matrixWorld)){
+    const point=new THREE.Vector3();
+    entry.box.makeEmpty();
+    for(let i=0;i<position.count;i++)entry.box.expandByPoint(point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld));
+    entry.matrix.copy(mesh.matrixWorld);
+    entry.geometry=geometry;entry.position=position;entry.version=version;
+  }
+  box.union(entry.box);
+}
+
 class PhysicalBounds extends THREE.Box3 {
   expandByObject(object, precise) {
-    return object.userData.renderOnly?this:super.expandByObject(object,precise);
+    if(object.userData.renderOnly)return this;
+    const geometry=object.geometry,position=geometry?.getAttribute('position');
+    if(!precise||!position||!staticBoundsGeometry.has(geometry)||!object.isMesh||object.isInstancedMesh||object.isSkinnedMesh||object.isBatchedMesh||geometry.morphAttributes.position?.length||object.getVertexPosition!==THREE.Mesh.prototype.getVertexPosition)return super.expandByObject(object,precise);
+    object.updateWorldMatrix(false,false);
+    expandStaticMesh(this,object,geometry,position);
+    for(const child of object.children)this.expandByObject(child,precise);
+    return this;
   }
 }
 export function boundsOf(root) {root.updateMatrixWorld(true);return new PhysicalBounds().setFromObject(root,true);}
 export function placeOnSurface(root, height=0) {
   const box=boundsOf(root);
-  if(!box.isEmpty()) root.position.y+=height-box.min.y;
+  if(box.isEmpty())return;
+  const y=root.position.y+(height-box.min.y);
+  if(Object.is(y,root.position.y))return;
+  root.position.y=y;
   root.updateMatrixWorld(true);
 }
 export function getDimensions(record) {

@@ -55,3 +55,13 @@ test('Sheared and mirrored child meshes use conservative world boxes',()=>{
 test('Parallel movement and moving away from touching walls remain free',()=>{
  const moving=mesh(-1.1,1,0),wall=mesh(0,2,0,.2,4,20);assert.equal(sweep(colliders(moving),colliders(wall),new T.Vector3(-10,0,0)).fraction,1);assert.equal(sweep(colliders(moving),colliders(wall),new T.Vector3(0,0,10)).fraction,1);
 });
+test('Collider pose changes and caller mutations do not alter later contacts or tie order',()=>{
+ const object=mesh(0,0,0),first=mesh(0,0,0),second=mesh(0,0,0),far=mesh(100,100,100);
+ const obstacles=new T.Group();obstacles.add(far,first,second);
+ const initial=colliders(obstacles);initial[1].obb.center.set(80,80,80);
+ assert.equal(firstOverlap(colliders(object),colliders(obstacles)).b.mesh,first);
+ first.position.x=20;second.position.x=20;
+ assert.equal(firstOverlap(colliders(object),colliders(obstacles)),null);
+ const crossed=sweep(colliders(object),colliders(obstacles),new T.Vector3(40,0,0));
+ near(crossed.fraction,.45);assert.equal(crossed.contact.b.mesh,first);
+});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {readFile} from 'node:fs/promises';
-import {inspectGLB,normalizeModel,boundsOf,placeOnSurface,getDimensions,setDimension,setDimensions,parseSizeChart,estimateSeatHeight,recordState,History,sceneModelBytes} from '../dist/core.js';
+import {inspectGLB,normalizeModel,boundsOf,cacheStaticBounds,placeOnSurface,getDimensions,setDimension,setDimensions,parseSizeChart,estimateSeatHeight,recordState,History,sceneModelBytes} from '../dist/core.js';
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-5,`${actual} ≠ ${expected}`);
 const record=()=>{const m=new T.Mesh(new T.BoxGeometry(2,4,6),new T.MeshStandardMaterial());m.position.set(9,10,-4);const n=normalizeModel(m,60);return {...n,id:'test',name:'test',sourceFile:'test.glb',role:'item',grounded:true,calibrated:false};};
 test('Scene bytes follow active records and count shared model parts once',()=>{
@@ -22,6 +22,44 @@ test('Grounding and exported bounds exclude hidden render-only geometry',()=>{
  overlay.add(new T.Mesh(new T.BoxGeometry(200,200,200)));r.root.add(overlay);
  r.root.rotation.x=Math.PI/2;placeOnSurface(r.root,0);
  near(r.root.position.y,30);near(recordState(r).worldBoundsCm.max[1],60);
+});
+test('Precise mesh bounds follow world matrices and buffer updates without sharing returned boxes',()=>{
+ const geometry=new T.BufferGeometry(),position=new T.Float32BufferAttribute([0,0,0,2,0,0,0,2,0],3);
+ geometry.setAttribute('position',position);
+ const root=new T.Group(),mesh=new T.Mesh(geometry);root.add(mesh);root.rotation.z=Math.PI/4;
+ cacheStaticBounds(root);
+ const first=boundsOf(root);near(first.max.y,Math.SQRT2);first.makeEmpty();
+ near(boundsOf(root).max.y,Math.SQRT2);
+ root.position.y=3;near(boundsOf(root).max.y,3+Math.SQRT2);
+ position.setY(2,4);position.needsUpdate=true;near(boundsOf(root).max.y,3+2*Math.SQRT2);
+ const interleaved=new T.InterleavedBuffer(new Float32Array([0,0,0,0,2,0,0,0,0,6,0,0]),4);
+ geometry.setAttribute('position',new T.InterleavedBufferAttribute(interleaved,3,0));
+ near(boundsOf(root).max.y,3+3*Math.SQRT2);
+ interleaved.array[9]=8;interleaved.needsUpdate=true;near(boundsOf(root).max.y,3+4*Math.SQRT2);
+});
+test('Editable geometry reflects direct CPU vertex writes before any GPU upload',()=>{
+ const geometry=new T.BufferGeometry(),position=new T.Float32BufferAttribute([0,0,0,2,0,0,0,2,0],3),mesh=new T.Mesh(geometry);
+ geometry.setAttribute('position',position);
+ near(boundsOf(mesh).max.y,2);
+ position.setXYZ(1,2,-3,0);
+ near(boundsOf(mesh).min.y,-3);
+ placeOnSurface(mesh,10);near(boundsOf(mesh).min.y,10);
+});
+test('Morph, skin and instance bounds use the current dynamic geometry',()=>{
+ const geometry=new T.BufferGeometry();
+ geometry.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));
+ geometry.morphAttributes.position=[new T.Float32BufferAttribute([0,3,0,1,3,0,0,4,0],3)];
+ const morph=new T.Mesh(geometry);near(boundsOf(morph).max.y,1);
+ morph.morphTargetInfluences[0]=1;near(boundsOf(morph).max.y,4);
+ const skinGeometry=new T.BufferGeometry();skinGeometry.setAttribute('position',geometry.getAttribute('position'));
+ skinGeometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(12),4));
+ skinGeometry.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0],4));
+ const skin=new T.SkinnedMesh(skinGeometry),bone=new T.Bone();skin.add(bone);skin.bind(new T.Skeleton([bone]));
+ near(boundsOf(skin).max.y,1);bone.position.y=5;near(boundsOf(skin).max.y,6);
+ const instances=new T.InstancedMesh(new T.BoxGeometry(2,2,2),undefined,1);
+ near(boundsOf(instances).max.y,1);
+ instances.setMatrixAt(0,new T.Matrix4().makeTranslation(0,9,0));instances.computeBoundingBox();
+ near(boundsOf(instances).max.y,10);
 });
 test('Uniform size calibration preserves proportions',()=>{const r=record();setDimension(r,'x',40,true);assert.deepEqual(getDimensions(r).toArray(),[40,80,120]);});
 test('Independent dimension calibration changes one local dimension',()=>{const r=record();setDimension(r,'y',15,false);assert.deepEqual(getDimensions(r).toArray(),[20,15,60]);});

@@ -40,12 +40,15 @@ export async function initPhotoGeneration({importModel,isInScene,toast}){
    autoImport.delete(job.id);toast(job.name+' 已放入场景，请确认真实尺寸。');
   }catch(error){autoImport.delete(job.id);toast(error.message);}finally{rememberPending();importing.delete(job.id);renderJobs();}
  }
+ const placedJobs=new Map();
  function renderJobs(){
   const list=$('generation-jobs');list.replaceChildren();
+  placedJobs.clear();
   for(const job of jobs.values()){
+   const placed=isInScene(job.id);placedJobs.set(job.id,placed);
    const row=document.createElement('div');row.className='generation-job';
    const title=document.createElement('strong');title.textContent=job.name;
-   const status=document.createElement('span');status.className='generation-job-status';status.textContent=importing.has(job.id)?'正在放入场景':isInScene(job.id)?'已在场景中':labels[job.status]||'等待查询';
+   const status=document.createElement('span');status.className='generation-job-status';status.textContent=importing.has(job.id)?'正在放入场景':placed?'已在场景中':labels[job.status]||'等待查询';
    row.append(title,status);
    const views=document.createElement('small');views.textContent=(job.imageCount||1)+' 张参考照片 · 一个模型';row.append(views);
    if(job.consumed!==null&&job.consumed!==undefined){const credits=document.createElement('small');credits.textContent='已消耗 '+job.consumed+' 积分';row.append(credits);}
@@ -53,7 +56,7 @@ export async function initPhotoGeneration({importModel,isInScene,toast}){
    if(running(job))row.setAttribute('aria-busy','true');
    if(job.status==='ready'){
     const actions=document.createElement('div');actions.className='generation-job-actions';
-    const add=document.createElement('button');add.type='button';add.className='text-button';add.textContent=isInScene(job.id)?'已放置':'放入场景';add.disabled=importing.has(job.id)||isInScene(job.id);add.onclick=()=>importJob(job);
+    const add=document.createElement('button');add.type='button';add.className='text-button';add.textContent=placed?'已放置':'放入场景';add.disabled=importing.has(job.id)||placed;add.onclick=()=>importJob(job);
     const download=document.createElement('a');download.href=job.modelUrl;download.download='DeskVerse-'+job.id+'.glb';download.textContent='下载 GLB';actions.append(add,download);row.append(actions);
    }
    if(job.status==='uncertain'){const note=document.createElement('small');note.textContent='请在 Rodin 控制台核对，避免重复扣费。';row.append(note);}
@@ -117,7 +120,9 @@ export async function initPhotoGeneration({importModel,isInScene,toast}){
   }catch(error){showError(error.message+' 请勿反复创建任务；可刷新查看任务列表。');if(requestId){autoImport.add(requestId);rememberPending();}await loadJobs();}
   finally{submitting=false;updateSubmit();}
  };
- window.addEventListener('deskverse:change',renderJobs);
+ window.addEventListener('deskverse:change',()=>{
+  for(const id of jobs.keys())if(placedJobs.get(id)!==isInScene(id)){renderJobs();break;}
+ });
  window.addEventListener('beforeunload',()=>{for(const {url} of photos)URL.revokeObjectURL(url);});
  await loadConfig();if(config){await loadJobs();poll();}
  const interval=setInterval(poll,6000);window.addEventListener('pagehide',()=>clearInterval(interval),{once:true});

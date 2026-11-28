@@ -99,6 +99,17 @@ test('Desktop outline cache reuses topology while applying current world transfo
  assert.equal(moved.shapeSource,'named-top-mesh');near(area(moved.polygon),area(first.polygon)*8);assert.ok(moved.polygon.some(([x,z])=>Math.abs(x-10)<1e-5&&Math.abs(z-20)<1e-5));
 });
 
+test('Repeated reports isolate cached outlines and follow moved and removed footprint parts',()=>{
+ const table=surfaceTable([[-10,-10,10,10]]),item=record('item',[2,3,2]),part=new T.Mesh(new T.BoxGeometry(2,3,2));
+ part.position.set(6,1.5,0);item.root.add(part);
+ const read=()=>report([table,item],item.id,{table}),first=read();
+ const expected=structuredClone(first);
+ first.surface.rings[0][0][0]=500;first.surface.max[0]=500;first.items[0].polygon[0][0]=500;
+ assert.deepEqual(read(),expected);
+ part.position.x=12;assert.equal(read().selected.boundary.state,'warning');
+ item.root.remove(part);assert.ok(read().items[0].polygon.every(([x])=>Math.abs(x)<=1));
+});
+
 test('Concave surface warns when an object edge bridges a notch despite interior vertices',()=>{
  const table=surfaceTable([[-10,-10,-4,10],[4,-10,10,10],[-4,-10,4,0]]),bridge=record('bridge',[16,2,2],[0,0,5]);
  const result=report([table,bridge],'bridge',{table});
@@ -133,6 +144,7 @@ test('Mirrored, sloped and conical surfaces are not labelled as measured horizon
 
 test('Replacing a same-sized position attribute invalidates cached desktop topology',()=>{
  const table=surfaceTable([[-10,-10,10,10]]),mesh=table.root.children.at(-1),replacement=topMesh([[-20,-20,20,20]]).geometry;
+ near(Math.max(...report([],null,{table}).surface.polygon.map(point=>point[0])),10);
  mesh.geometry.setAttribute('position',replacement.getAttribute('position'));mesh.geometry.computeBoundingBox();
  const surface=report([],null,{table}).surface;assert.equal(surface.shapeSource,'named-top-mesh');assert.equal(Math.max(...surface.polygon.map(point=>point[0])),20);
 });

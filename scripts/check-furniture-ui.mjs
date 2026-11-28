@@ -64,6 +64,8 @@ try{
  assert.equal(result.accepted,true);assert.equal(result.collision.blocked,false);assert.ok(result.collision.detected);assert.deepEqual((await state()).objects.find(o=>o.id===chair.id).position,blockingPosition);await page.locator('#undo').click();
  await page.locator('#view-home').click();await page.locator('[data-distance="460"]').click();await page.waitForTimeout(1800);
  await page.screenshot({path:resolve(output,'furniture-desktop.png'),fullPage:true});
+ // 画布的截图包含上方的提示浮层，等待它退出后再比较静止画面。
+ await page.locator('#toast').waitFor({state:'hidden'});
  const canvas=page.locator('#viewport canvas'),frames=[];
  for(let i=0;i<3;i++){frames.push(PNG.sync.read(await canvas.screenshot()));await page.waitForTimeout(200);}
  let colored=0,changed=0;const background=frames[0].data.subarray(0,3);for(let i=0;i<frames[0].data.length;i+=4){if(Math.abs(frames[0].data[i]-background[0])+Math.abs(frames[0].data[i+1]-background[1])+Math.abs(frames[0].data[i+2]-background[2])>80)colored++;if(frames.some(frame=>frame.data[i]!==frames[0].data[i]||frame.data[i+1]!==frames[0].data[i+1]||frame.data[i+2]!==frames[0].data[i+2]))changed++;}

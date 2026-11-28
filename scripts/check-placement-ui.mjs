@@ -45,7 +45,18 @@ try{
  await page.locator('#size-chart-file').setInputFiles('models/04-生活摆件/杯子/尺寸图.jpg');await page.waitForFunction(()=>document.querySelectorAll('#size-variant-options button').length===3);
  await page.locator('#size-variant-options button').nth(1).click();photo=(await state()).objects.at(-1);assert.deepEqual(photo.dimensionsCm.map(n=>+n.toFixed(3)),[7,22,12]);assert.equal(photo.calibrated,true);assert.equal(photo.referenceSize,null);
  await page.selectOption('#reference-category','can');assert.equal(await page.locator('#size-variant-options button').count(),3);assert.equal(await page.locator('#reference-options button').count(),3);assert.equal(await page.locator('#size-chart-preview').isVisible(),true);
- const overlap=await page.evaluate(id=>window.deskverse.setTransform(id,{position:[0,0,0]}),photoId);assert.equal(overlap.accepted,true);assert.equal(overlap.collision.detected,true);assert.equal(overlap.collision.blocked,false);assert.deepEqual((await state()).objects.at(-1).position,[0,0,0]);assert.doesNotMatch(await page.locator('#collision-status').innerText(),/已限制|已阻止|拦截/);
+ // 原点处模型底部只接触桌面；移入桌板厚度才产生重叠。
+ const {min,max}=(await state()).placement.surface;
+ const movePhoto=position=>page.evaluate(({id,position})=>window.deskverse.setTransform(id,{position,grounded:false}),{id:photoId,position});
+ const touching=await movePhoto([0,max[1],0]);
+ assert.equal(touching.collision.detected,false);
+ const inside=[0,(min[1]+max[1])/2,0],overlap=await movePhoto(inside);
+ assert.equal(overlap.accepted,true);
+ assert.equal(overlap.collision.detected,true);
+ assert.equal(overlap.collision.kind,'overlap');
+ assert.equal(overlap.collision.blocked,false);
+ assert.deepEqual((await state()).objects.find(object=>object.id===photoId).position,inside);
+ assert.doesNotMatch(await page.locator('#collision-status').innerText(),/已限制|已阻止|拦截/);
  await page.evaluate(id=>window.deskverse.setTransform(id,{position:[200,0,200]}),photoId);await page.evaluate(id=>window.deskverse.setTransform(id,{position:[210,0,200]}),photoId);assert.equal((await state()).collision.detected,false);
  await page.evaluate(id=>window.deskverse.setTransform(id,{position:[35,0,0]}),photoId);await page.locator('#view-focus').click();await page.waitForTimeout(1000);await page.screenshot({path:resolve(output,'upright-photo-reference-sizes.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.locator('#toggle-inspector').click();await page.locator('#reference-category').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,'reference-mobile.png'),fullPage:true});

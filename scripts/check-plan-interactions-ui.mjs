@@ -28,7 +28,13 @@ try{
  await page.screenshot({path:resolve(output,'real-curved-outline.png'),fullPage:true});
  const setDimensions=async values=>{await page.locator('#uniform').uncheck();for(const [index,id]of ['dx','dy','dz'].entries()){await page.locator('#'+id).fill(String(values[index]));await page.locator('#'+id).dispatchEvent('change');}await page.locator('#confirm-size').click();};
  await select(monitor.id);await setDimensions([8,10,5]);await page.locator('#snap').uncheck();
+ const planItem=page.locator(`#plan-map [data-object-id="${monitor.id}"]`);
+ const planParts=await planItem.evaluateHandle(group=>{const svg=group.ownerSVGElement,item=group.querySelector('.plan-item');return {svg,group,item,points:item.getAttribute('points'),surface:svg.querySelector('.plan-surface'),support:svg.querySelector('.plan-support'),clip:svg.querySelector('clipPath')};});
+ await planItem.focus();await page.keyboard.press('Enter');
  await transform(monitor.id,{position:[(surface.min[0]+surface.max[0])/2,0,surface.min[2]+12]});
+ await page.waitForFunction(({svg,group,points})=>[...svg.querySelectorAll('[data-object-id]')].find(node=>node.dataset.objectId===group.dataset.objectId)?.querySelector('.plan-item').getAttribute('points')!==points,planParts);
+ assert.ok(await planParts.evaluate(({svg,group,item,surface,support,clip})=>[group,item,surface,support,clip].every(node=>node&&svg.contains(node))&&document.activeElement===group),'Plan updates keep the surface, support, clip and focused item nodes');
+ await planParts.dispose();
  const center=async id=>{const box=await page.locator(`#plan-map [data-object-id="${id}"] .plan-item`).boundingBox();assert.ok(box);return {x:box.x+box.width/2,y:box.y+box.height/2};};
  async function drag(id,dx,dy,{cancel=null,scaled=false}={}){
   if(scaled)await page.locator('#plan-map').evaluate(svg=>{svg.style.transform='scale(.83)';});
@@ -76,7 +82,9 @@ try{
  await page.locator('[data-workspace="b"]').click();assert.equal((await state()).surface.tableId,originalTable.id);assert.equal((await state()).objects.length,3);
  await page.locator('[data-workspace="a"]').click();assert.equal((await state()).surface.tableId,newTable.id);assert.equal((await state()).objects.length,4);
  // 内置场景可重新载入，但不重复加入仍在场景中的显示器和独立椅子。
- await page.locator('[data-panel-tab="assets"]').click();await page.locator('#load-real').click();await page.waitForFunction(()=>document.getElementById('loading').hidden&&window.deskverse.getState().drawers.length===4);
+ await page.locator('[data-panel-tab="assets"]').click();
+ const assetScene=page.locator('.asset-scene');if(!await assetScene.evaluate(details=>details.open))await assetScene.locator('summary').click();
+ await page.locator('#load-real').click();await page.waitForFunction(()=>document.getElementById('loading').hidden&&window.deskverse.getState().drawers.length===4);
  const restored=await state();assert.equal(restored.objects.filter(o=>o.sourceFile==='monitor_demo.glb').length,1);assert.equal(restored.objects.filter(o=>o.name==='椅子').length,1);assert.ok(restored.objects.some(o=>o.id===chair.id));assert.ok(restored.objects.some(o=>o.id===lamp.id));assert.equal(restored.placement.surface.shapeSource,'named-top-mesh');
  await select(monitor.id);await transform(monitor.id,{position:[(surface.min[0]+surface.max[0])/2,0,surface.min[2]+12]});await page.setViewportSize({width:390,height:844});await page.locator('#toggle-inspector').click();
  await drag(monitor.id,14,8);await page.screenshot({path:resolve(output,'mobile-curved-plan-drag.png'),fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
