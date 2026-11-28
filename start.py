@@ -3,8 +3,10 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 from pathlib import Path
 import secrets
+from threading import Event, Thread
 from urllib.parse import unquote, urlparse
 import webbrowser
 
@@ -150,11 +152,22 @@ def main():
     print('Rodin API: ' + ('configured' if service.key else 'not configured'), flush=True)
     if not args.no_browser:
         webbrowser.open(address)
+    stopped = Event()
+
+    def advance_generation():
+        while not stopped.wait(5):
+            try:
+                service.advance_jobs()
+            except (OSError, ServiceError, ValueError):
+                logging.exception('无法更新本机建模任务')
+
+    Thread(target=advance_generation, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stopped.set()
         server.server_close()
 
 

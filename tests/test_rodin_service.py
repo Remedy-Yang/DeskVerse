@@ -144,6 +144,19 @@ class ServiceTests(unittest.TestCase):
             another_id = self.payload()
             self.assertEqual(self.service.submit(another_id)['id'], job_id)
             provider.assert_not_called()
+        restarted = RodinService(self.temporary.name, 'test-only-key')
+        self.assertEqual(restarted.load(another_id['id'])['id'], job_id)
+        self.assertEqual(len(restarted.list_jobs()), 1)
+
+    def test_background_updates_job_without_browser_and_unlocks_key(self):
+        job_id = self.submitted()
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
+                   {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]), \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'):
+            self.service.advance_jobs()
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
+        self.service.set_api_key('another-test-key')
+
     def test_multi_image_fingerprint_distinguishes_order_content_and_count(self):
         first = self.payload([PNG, PNG + b'-second'])
         job_id = self.submitted(first)

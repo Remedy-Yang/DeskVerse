@@ -213,7 +213,11 @@ class RodinService:
         temporary.replace(target)
 
     def load(self, job_id):
-        path = self.jobs / (valid_id(job_id) + '.json')
+        job_id = valid_id(job_id)
+        alias = self.jobs / (job_id + '.alias')
+        if alias.is_file():
+            job_id = valid_id(alias.read_text(encoding='ascii'))
+        path = self.jobs / (job_id + '.json')
         if not path.is_file():
             raise ServiceError('找不到该生成任务。', 404)
         return json.loads(path.read_text(encoding='utf-8'))
@@ -259,8 +263,8 @@ class RodinService:
             if not self.key:
                 raise ServiceError('尚未配置 Rodin API 密钥。', 503)
             key = self.key
-            path = self.jobs / (job_id + '.json')
-            if path.exists():
+            alias = self.jobs / (job_id + '.alias')
+            if alias.is_file() or (self.jobs / (job_id + '.json')).is_file():
                 existing = self.load(job_id)
                 if existing['fingerprint'] != fingerprint:
                     raise ServiceError('该任务编号已用于另一组照片。', 409)
@@ -268,6 +272,9 @@ class RodinService:
             for entry in self.jobs.glob('*.json'):
                 existing = json.loads(entry.read_text(encoding='utf-8'))
                 if existing.get('fingerprint') == fingerprint and existing['status'] not in ('failed',):
+                    temporary = alias.with_suffix('.alias.tmp')
+                    temporary.write_text(existing['id'], encoding='ascii')
+                    temporary.replace(alias)
                     return self.public(existing)
             job = {'id': job_id, 'name': str(payload.get('name') or '照片模型')[:80],
                    'status': 'submitting', 'created': time.time(), 'fingerprint': fingerprint,
@@ -293,6 +300,15 @@ class RodinService:
         with self.lock:
             job.update(updates)
             self.save(job)
+
+    def advance_jobs(self):
+        with self.lock:
+            if not self.key:
+                return
+            active = [job['id'] for job in self.list_jobs()
+                      if job['status'] in ('queued', 'generating', 'downloading')]
+        for job_id in active:
+            self.refresh(job_id)
 
     def refresh(self, job_id):
         with self.lock:
@@ -344,7 +360,7 @@ class RodinService:
     def model_path(self, job_id):
         with self.lock:
             job = self.load(job_id)
-            path = self.models / (job_id + '.glb')
+            path = self.models / (job['id'] + '.glb')
             if job['status'] != 'ready' or not path.is_file():
                 raise ServiceError('GLB 尚未就绪。', 409)
             return path

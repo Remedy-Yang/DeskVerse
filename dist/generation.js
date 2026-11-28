@@ -71,11 +71,22 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
  }
  async function poll(){
   if(polling||!config)return;polling=true;
-  try{for(const job of jobs.values()){
+  try{for(const job of [...jobs.values()]){
    if(!running(job))continue;
-   try{const current=await api('jobs/'+job.id);jobs.set(job.id,current);renderJobs();if(current.status==='ready'&&autoImport.has(current.id))await importJob(current);if(['failed','uncertain'].includes(current.status))autoImport.delete(current.id);}
+   try{
+    const current=await api('jobs/'+job.id);
+    if(current.id!==job.id){
+     jobs.delete(job.id);
+     if(requestId===job.id)requestId=current.id;
+     if(autoImport.delete(job.id))autoImport.add(current.id);
+     photoCategories.set(current.id,photoCategories.get(job.id)||'auto');photoCategories.delete(job.id);
+    }
+    jobs.set(current.id,current);renderJobs();updateSubmit();
+    if(current.status==='ready'&&autoImport.has(current.id))await importJob(current);
+    if(['failed','uncertain'].includes(current.status))autoImport.delete(current.id);
+   }
    catch(error){
-    if(error.status===404){job.status='uncertain';job.error='本机无法确认此任务，请先在 Rodin 控制台核对。';autoImport.delete(job.id);}
+    if(error.status===404)job.error='暂未找到此任务，仍会查询原编号，不会重发。';
     else job.error=error.message;
     renderJobs();
    }

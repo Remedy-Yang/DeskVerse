@@ -27,6 +27,7 @@ const waitPreviews=async(page,count)=>{
 const browser=await chromium.launch({channel:'chrome',headless:true});
 let submissions=0,historyReads=0;
 const jobs=new Map(),polls=new Map(),consoleErrors=[];
+const reusedId='00000000-0000-4000-8000-000000000123';let requestId,recoveryLookups=0;
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,acceptDownloads:true});
  await context.route('**/api/generation/**',async route=>{
@@ -41,10 +42,12 @@ try{
   if(path.endsWith('/jobs')&&request.method()==='GET'){historyReads++;return route.fulfill({json:{jobs:[...jobs.values()]}});}
   if(path.endsWith('/jobs')&&request.method()==='POST'){
    assert.equal(configured,true);submissions++;const payload=request.postDataJSON();assert.equal(payload.confirmed,true);assert.equal('image' in payload,false);assert.deepEqual(payload.images,expectedImages);assert.equal(payload.images.length,2);assert.equal(request.headers()['x-deskverse-token'],'mock-only');
-   const job={id:payload.id,name:payload.name,imageCount:payload.images.length,status:'submitting',consumed:.5,created:Date.now()/1000,error:''};jobs.set(job.id,job);return route.fulfill({status:202,json:job});
+   requestId=payload.id;const job={id:reusedId,name:payload.name,imageCount:payload.images.length,status:'submitting',consumed:.5,created:Date.now()/1000,error:''};jobs.set(job.id,job);return route.fulfill({status:502,json:{error:'模拟提交响应丢失'}});
   }
   if(path.includes('/jobs/')){
-   const id=path.split('/').at(-1),job=jobs.get(id);assert.ok(job);const count=(polls.get(id)||0)+1;polls.set(id,count);
+   const id=path.split('/').at(-1);
+   if(id===requestId&&++recoveryLookups===1)return route.fulfill({status:404,json:{error:'暂未找到任务'}});
+   const job=jobs.get(id===requestId?reusedId:id);assert.ok(job);const count=(polls.get(job.id)||0)+1;polls.set(job.id,count);
    // 仅生成任务使用模拟；模型指向同源静态 fixture，避免 Chrome 取消拦截响应的下载。
    job.status=count===1?'queued':count===2?'generating':'ready';if(job.status==='ready')job.modelUrl='/assets/demo-lamp.glb';return route.fulfill({json:job});
   }
@@ -93,6 +96,8 @@ try{
  await page.screenshot({path:resolve(output,'photo-dialog-desktop.png'),fullPage:true});
  await page.locator('#photo-consent').check();
  await page.locator('#photo-submit').click();
+ await page.locator('#photo-error').waitFor({state:'visible'});
+ await page.locator('#photo-close').click();
  await page.locator('#photo-dialog').waitFor({state:'hidden'});
  await page.waitForFunction(()=>window.deskverse.getState().objects.some(item=>item.name==='保温杯测试'),null,{timeout:40000});
  assert.equal(submissions,1);
@@ -130,7 +135,7 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,1);assert.equal(historyReads,0);assert.deepEqual(consoleErrors,[]);
+ assert.equal(submissions,1);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!error.includes('status of 502')&&!error.includes('status of 404')),[]);
  await context.close();
  console.log('Photo UI verified: multi-photo limits, session key and consent, exact ordered payload, one submission, polling, auto/manual import, byte-exact download, empty history after reload and reopen, desktop/mobile screenshots.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
