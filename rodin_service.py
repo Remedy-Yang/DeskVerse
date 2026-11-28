@@ -211,6 +211,7 @@ class RodinService:
         self.models.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.refreshing = set()
+        self.key_generation = 0
         self.key_rejected = False
         self.session_key = False
         # 上次进程中断时，不能判断上游是否扣费，保留记录并禁止自动重发。
@@ -252,6 +253,7 @@ class RodinService:
                             and job['status'] in ('submitting', *REFRESHABLE)):
                         raise ServiceError('当前密钥有进行中的任务，完成后才能更换。', 409)
             self.key = key
+            self.key_generation += 1
             self.key_rejected = False
             self.session_key = True
 
@@ -272,17 +274,13 @@ class RodinService:
     def submit(self, payload):
         if not isinstance(payload, dict):
             raise ServiceError('请求内容无效。')
-        if payload.get('confirmed') is not True:
+        reuse_only = payload.get('reuseOnly') is True
+        if not reuse_only and payload.get('confirmed') is not True:
             raise ServiceError('请确认照片上传和积分消耗。')
         job_id = valid_id(payload.get('id'))
         images = decode_images(payload)
         fingerprint = images_fingerprint(images)
         with self.lock:
-            if not self.key:
-                raise ServiceError('尚未配置 Rodin API 密钥。', 503)
-            if self.key_rejected:
-                raise ServiceError('Rodin 已拒绝当前密钥，请重新配置。', 503)
-            key = self.key
             alias = self.jobs / (job_id + '.alias')
             if alias.is_file() or (self.jobs / (job_id + '.json')).is_file():
                 existing = self.load(job_id)
@@ -296,16 +294,24 @@ class RodinService:
                     temporary.write_text(existing['id'], encoding='ascii')
                     temporary.replace(alias)
                     return self.public(existing)
+            if reuse_only:
+                raise ServiceError('未找到与所选照片内容和顺序一致的本机任务。', 404)
+            if not self.key:
+                raise ServiceError('尚未配置 Rodin API 密钥。', 503)
+            if self.key_rejected:
+                raise ServiceError('Rodin 已拒绝当前密钥，请重新配置。', 503)
+            key = self.key
             job = {'id': job_id, 'name': str(payload.get('name') or '照片模型')[:80],
                    'status': 'submitting', 'created': time.time(), 'fingerprint': fingerprint,
                    'keyFingerprint': key_fingerprint(key),
                    'imageCount': len(images), 'error': '', 'consumed': None, 'checked': 0}
             self.save(job)
-            worker = threading.Thread(target=self._submit_job, args=(job, images, key), daemon=True)
+            worker = threading.Thread(target=self._submit_job,
+                                      args=(job, images, key, self.key_generation), daemon=True)
             worker.start()
             return self.public(job)
 
-    def _submit_job(self, job, images, key):
+    def _submit_job(self, job, images, key, key_generation):
         rejected = False
         try:
             body, content_type = multipart_image(images)
@@ -321,7 +327,7 @@ class RodinService:
         except Exception:
             updates = dict(status='uncertain', error='提交期间发生异常，请先在 Rodin 控制台核对任务。')
         with self.lock:
-            if rejected and self.key == key:
+            if rejected and self.key_generation == key_generation:
                 self.key_rejected = True
             job.update(updates)
             self.save(job)
@@ -359,6 +365,7 @@ class RodinService:
                     or fingerprint and fingerprint != key_fingerprint(key)
                     or job_id in self.refreshing or time.time() - job.get('checked', 0) < 5):
                 return self.public(job)
+            key_generation = self.key_generation
             self.refreshing.add(job_id)
         try:
             rejected = False
@@ -401,7 +408,9 @@ class RodinService:
             except OSError:
                 job['error'] = '无法保存模型，请检查磁盘剩余空间后重试下载。'
             with self.lock:
-                if rejected and self.key == key:
+                if rejected:
+                    if self.key_generation != key_generation:
+                        return self.public(self.load(job_id))
                     self.key_rejected = True
                 self.save(job)
                 return self.public(job)

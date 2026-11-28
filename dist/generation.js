@@ -19,7 +19,13 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
    const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'本机建模服务不可用。'),{status:response.status});return data;
   }catch(error){if(error.name==='AbortError')throw new Error('本机服务响应超时。');throw error;}finally{clearTimeout(timeout);}
  }
- function updateSubmit(){const submitted=jobs.has(requestId);submit.disabled=!config?.configured||!photos.length||!$('photo-consent').checked||!$('photo-name').value.trim()||submitting||savingKey||submitted;$('photo-submit-label').textContent=submitting?'正在提交…':submitted?'该任务已提交':'确认并生成';$('photo-choose').disabled=submitting;$('photo-name').disabled=submitting;category.disabled=submitting;$('photo-consent').disabled=submitting;$('generation-key-save').disabled=!config?.csrf||submitting||savingKey;$('generation-key').disabled=submitting||savingKey;for(const button of $('photo-previews').querySelectorAll('button'))button.disabled=submitting;}
+ function updateSubmit(){
+  const configured=!!config?.configured,submitted=jobs.has(requestId),consent=$('photo-consent');
+  submit.disabled=!config?.csrf||!photos.length||configured&&!consent.checked||!$('photo-name').value.trim()||submitting||savingKey||submitted;
+  $('photo-submit-label').textContent=submitting?(configured?'正在提交…':'正在查找…'):submitted?'该任务已提交':configured?'确认并生成':'查找本机任务';
+  $('photo-consent-row').hidden=!configured;consent.disabled=!configured||submitting;if(!configured)consent.checked=false;
+  $('photo-choose').disabled=submitting;$('photo-name').disabled=submitting;category.disabled=submitting;$('generation-key-save').disabled=!config?.csrf||submitting||savingKey;$('generation-key').disabled=submitting||savingKey;for(const button of $('photo-previews').querySelectorAll('button'))button.disabled=submitting;
+ }
  function showError(message){$('photo-error').textContent=message;$('photo-error').hidden=!message;}
  function renderPhotos(){
   const list=$('photo-previews');list.replaceChildren();
@@ -63,7 +69,7 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   }
  }
  function renderConfig(){
-  $('generation-config').textContent=config.configured?(config.sessionKey?'本次自定义密钥已启用':'Rodin 已配置')+' · 生成按账户 API 价格计费':'尚未配置密钥：可在下方粘贴自己的 Rodin API Key。';
+  $('generation-config').textContent=config.configured?(config.sessionKey?'本次自定义密钥已启用':'Rodin 已配置')+' · 生成按账户 API 价格计费':'没有可用的 Rodin 密钥。仍可用原照片查找本机任务，不上传到 Rodin，也不扣费。';
   if(!config.configured)$('generation-key-settings').open=true;updateSubmit();
  }
  async function loadConfig(){
@@ -74,10 +80,10 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   if(order<(categoryOrder.get(id)||0))return;
   categoryOrder.set(id,order);photoCategories.set(id,categoryId);
  }
- function showSubmissionResult(job){
+ function showSubmissionResult(job,reuseOnly=false){
   if(job.status==='uncertain'){showError(job.error+' 请在 Rodin 控制台核对，本站不会自动重新提交。');}
   else if(job.status==='failed'){showError(job.error||'生成失败，请核对账户后重新选择照片。');}
-  else{showError('');if(dialog.open)dialog.close();toast('任务已受理，可在当前页面查看进度或结果。');}
+  else{showError('');if(dialog.open)dialog.close();toast(reuseOnly?'已找到本机任务，可在当前页面查看进度或结果。':'任务已受理，可在当前页面查看进度或结果。');}
  }
  async function poll(){
   if(polling)return;polling=true;
@@ -139,22 +145,23 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
  $('photo-form').onsubmit=async event=>{
   event.preventDefault();if(submit.disabled)return;
   submitting=true;updateSubmit();showError('');
-  const id=requestId,csrf=config.csrf,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder;let sent=false;
+  const id=requestId,csrf=config.csrf,reuseOnly=!config.configured,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder;let sent=false;
   try{
    const images=[];for(const {file} of photos)images.push(await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('照片读取失败。'));reader.readAsDataURL(file);}));
-   const options={method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':csrf},body:JSON.stringify({id,name,images,confirmed:true})};
+   const options={method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':csrf},body:JSON.stringify({id,name,images,...(reuseOnly?{reuseOnly:true}:{confirmed:true})})};
    sent=true;const job=await api('jobs',options);
    pendingSubmissions.delete(job.id);
    requestId=job.id;applySubmittedCategory(job.id,categoryId,order);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);renderJobs();
-   showSubmissionResult(job);if(job.status==='ready')await importJob(job);
+   showSubmissionResult(job,reuseOnly);if(job.status==='ready')await importJob(job);
    // 同一组照片不自动创建新编号，重复点击只查询已有任务，避免重复扣费。
   }catch(error){
    if(sent&&(!error.status||error.status>=500&&error.status!==503)){
+    if(reuseOnly){showError(error.message);return;}
     const message='提交结果待核对；此页面只查询本次任务，不会自动重发。';
     jobs.set(id,{id,name,status:'submitting',imageCount:photos.length,error:message});
     pendingSubmissions.set(id,{categoryId,order});autoImport.add(id);renderJobs();
     showError(error.message+' '+message);void poll();
-   }else showError(error.message);
+   }else{showError(error.message);if(!reuseOnly&&error.status===503)await loadConfig();}
   }
   finally{submitting=false;updateSubmit();}
  };

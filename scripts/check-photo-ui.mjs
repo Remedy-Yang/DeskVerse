@@ -25,7 +25,7 @@ const waitPreviews=async(page,count)=>{
  assert.match(await page.locator('#photo-filename').innerText(),new RegExp(String(count)));
 };
 const browser=await chromium.launch({channel:'chrome',headless:true});
-let submissions=0,historyReads=0;
+let submissions=0,historyReads=0,localLookups=0;
 const jobs=new Map(),polls=new Map(),consoleErrors=[];
 const reusedId='00000000-0000-4000-8000-000000000123';let requestId,recoveryLookups=0;
 let failNextConfig=false;
@@ -47,7 +47,13 @@ try{
   }
   if(path.endsWith('/jobs')&&request.method()==='GET'){historyReads++;return route.fulfill({json:{jobs:[...jobs.values()]}});}
   if(path.endsWith('/jobs')&&request.method()==='POST'){
-   assert.equal(configured,true);submissions++;const payload=request.postDataJSON();assert.equal(payload.confirmed,true);assert.equal('image' in payload,false);assert.deepEqual(payload.images,expectedImages);assert.equal(payload.images.length,2);assert.equal(request.headers()['x-deskverse-token'],'mock-only');
+   const payload=request.postDataJSON();assert.equal('image' in payload,false);assert.deepEqual(payload.images,expectedImages);assert.equal(request.headers()['x-deskverse-token'],'mock-only');
+   if(payload.reuseOnly===true){
+    localLookups++;assert.equal('confirmed' in payload,false);
+    const existing=jobs.get(reusedId);
+    return existing?route.fulfill({status:202,json:existing}):route.fulfill({status:404,json:{error:'未找到与所选照片内容和顺序一致的本机任务。'}});
+   }
+   assert.equal(configured,true);submissions++;assert.equal(payload.confirmed,true);
    if(submissions===3){
     const existing=jobs.get(reusedId);existing.status='ready';existing.modelUrl='/assets/demo-lamp.glb';
     return route.fulfill({status:202,json:existing});
@@ -68,7 +74,14 @@ try{
  });
  const page=await context.newPage();page.on('pageerror',error=>consoleErrors.push(error.message));
  page.on('console',message=>{if(message.type()==='error')consoleErrors.push(message.text());});
- page.on('requestfailed',request=>consoleErrors.push(request.url()+' '+request.failure()?.errorText));
+ let leavingPage=false;
+ const reload=async()=>{leavingPage=true;try{await page.reload({waitUntil:'networkidle'});}finally{leavingPage=false;}};
+ page.on('requestfailed',request=>{
+  const error=request.failure()?.errorText;
+  // 刷新或关闭会取消尚未结束的内置显示器视频，不是建模请求失败。
+  if(leavingPage&&request.resourceType()==='media'&&new URL(request.url()).pathname==='/assets/monitor-loop.mp4'&&error==='net::ERR_ABORTED')return;
+  consoleErrors.push(request.url()+' '+error);
+ });
  await page.goto(base,{waitUntil:'networkidle'});
  await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
  assert.equal(await page.locator('.generation-job').count(),0);
@@ -96,16 +109,21 @@ try{
   assert.equal(submissions,0);
  }
  await page.locator('#photo-name').fill('保温杯测试');
- // 即使已勾选付费确认，未配置密钥时也不得提交。
- await page.locator('#photo-consent').check();assert.equal(await page.locator('#photo-submit').isDisabled(),true);assert.equal(submissions,0);
+ // 没有密钥时只查本机；未匹配不能转为付费生成。
+ assert.equal(await page.locator('#photo-consent').isHidden(),true);
+ const lookup=page.getByRole('button',{name:'查找本机任务'});
+ await lookup.click();
+ await page.locator('#photo-error').waitFor({state:'visible'});
+ assert.match(await page.locator('#photo-error').innerText(),/未找到.*本机任务/);
+ assert.equal(localLookups,1);assert.equal(submissions,0);
  const settings=page.locator('#generation-key-settings');if(!await settings.evaluate(element=>element.open))await settings.locator('summary').click();
  assert.equal(await page.locator('#generation-key').getAttribute('type'),'password');
  await page.locator('#generation-key').fill(testKey);
  await page.locator('#generation-key-save').click();
- await page.waitForFunction(()=>document.getElementById('generation-key').value===''&&!document.getElementById('photo-submit').disabled);
+ await page.waitForFunction(()=>document.getElementById('generation-key').value===''&&!document.getElementById('photo-consent').disabled);
  assert.equal(keySaves,1);assert.equal(configured,true);assert.ok((await page.locator('#generation-key-message').innerText()).trim());
  // 配置成功后仍必须遵守 consent gate。
- await page.locator('#photo-consent').uncheck();assert.equal(await page.locator('#photo-submit').isDisabled(),true);assert.equal(submissions,0);
+ assert.equal(await page.locator('#photo-submit').isDisabled(),true);assert.equal(submissions,0);
  await page.screenshot({path:resolve(output,'photo-dialog-desktop.png'),fullPage:true});
  await page.locator('#photo-consent').check();
  await page.locator('#photo-submit').click();
@@ -137,7 +155,7 @@ try{
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);
  await page.locator('.generation-job button').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4,null,{timeout:15000});
- await page.reload({waitUntil:'networkidle'});await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
+ await reload();await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
  assert.equal(await page.locator('.generation-job').count(),0);assert.equal(submissions,1);
  // 旧别名晚于同组照片的再次提交；已删除的模型不能被旧回复放回来。
  recoveryGate=new Promise(resolve=>{releaseRecovery=resolve;});recoveryLookups=0;
@@ -159,6 +177,18 @@ try{
  await page.locator('#photo-open').click();if(!await settings.evaluate(element=>element.open))await settings.locator('summary').click();
  await page.locator('#generation-key').fill('must-clear-on-close');await page.locator('#photo-close').click();
  assert.equal(await page.locator('#generation-key').inputValue(),'');assert.equal(submissions,3);assert.equal(keySaves,1);
+ // 模拟密钥被拒后的新页面：不加载历史，主动按原照片找回已下载模型。
+ configured=false;
+ await reload();
+ await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
+ assert.equal(await page.locator('.generation-job').count(),0);
+ await page.locator('#photo-open').click();
+ await page.locator('#photo-input').setInputFiles([firstPhoto,secondPhoto]);
+ await lookup.click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
+ assert.equal(await page.locator('.generation-job a').getAttribute('download'),'DeskVerse-'+reusedId+'.glb');
+ assert.equal(submissions,3);assert.equal(localLookups,2);
+ leavingPage=true;
  await page.close();
  const mobile=await context.newPage();await mobile.setViewportSize({width:390,height:844});mobile.on('pageerror',error=>consoleErrors.push(error.message));
  await mobile.goto(base,{waitUntil:'networkidle'});
@@ -170,7 +200,7 @@ try{
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
  assert.equal(submissions,3);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
- console.log('Photo UI verified: multi-photo limits, session key and consent, exact ordered payload, one submission, polling, auto/manual import, byte-exact download, empty history after reload and reopen, desktop/mobile screenshots.');
+ console.log('Photo UI verified: multi-photo limits, session key and consent, ordered payload, polling, auto/manual import, byte-exact download, and explicit local reuse after reload with no usable key.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
 }catch(error){
  releaseRecovery();

@@ -619,6 +619,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
 .photo-fields .reference-note { margin: 0 0 7px; color: var(--warning,#8d6638); font-size: 9px; }
 .generation-notice { margin: 4px 0 0; color: var(--text-secondary,#7c6a51); font-size: 9px; line-height: 1.8; }
 .generation-consent { display: flex; align-items: flex-start; gap: 9px; padding: 14px 13px; border: 1px solid var(--warning-line,#dcc6a6); border-radius: 10px; background: var(--warning-soft,#f0e4d1); color: var(--text-secondary,#715533); font-size: 10px; line-height: 1.8; cursor: pointer; }
+.generation-consent[hidden] { display: none; }
 .generation-consent input { width: 15px; height: 15px; flex: none; margin: 2px 0 0; accent-color: var(--accent); }
 .photo-error { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--danger-line,#dbb8a6); border-radius: 8px; background: var(--danger-soft,#f7e6da); color: var(--danger); font-size: 10px; line-height: 1.7; overflow-wrap: anywhere; }
 .photo-dialog-actions { display: flex; justify-content: flex-end; min-height: 36px; margin-top: 18px; }

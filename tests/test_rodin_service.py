@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from rodin_service import (MAX_IMAGE_BYTES, RodinService, ServiceError, decode_image,
+from rodin_service import (MAX_IMAGE_BYTES, RejectedKey, RodinService, ServiceError, decode_image,
                            decode_images, download_glb, load_api_key, provider_json,
                            valid_id)
 from start import DeskVerseServer, Handler
@@ -149,6 +149,38 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(restarted.load(another_id['id'])['id'], job_id)
         self.assertEqual(len(restarted.list_jobs()), 1)
 
+    def test_local_lookup_reuses_ready_model_without_a_usable_key(self):
+        original = self.payload()
+        ready_id = self.submitted(original)
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
+                   {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]), \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'):
+            self.service.refresh(ready_id)
+        miss = self.payload([PNG + b'-different'])
+        pending_id = self.submitted(self.payload([PNG + b'-pending']))
+        with patch('rodin_service.provider_json', side_effect=RejectedKey('密钥被拒', 502)) as provider:
+            with self.assertRaises(ServiceError) as caught:
+                self.service.submit(dict(miss, reuseOnly=True))
+            self.assertEqual(caught.exception.status, 404)
+            provider.assert_not_called()
+            self.service.refresh(pending_id)
+            provider.reset_mock()
+            self.assertFalse(self.service.config()[0])
+            self.assertEqual(self.service.submit(original)['id'], ready_id)
+            reuse = self.payload()
+            del reuse['confirmed']
+            reuse['reuseOnly'] = True
+            result = self.service.submit(reuse)
+            self.assertEqual(result['id'], ready_id)
+            self.assertEqual(result['status'], 'ready')
+            self.assertEqual(self.service.model_path(reuse['id']).read_bytes(), b'glTF-result')
+            with self.assertRaises(ServiceError) as caught:
+                self.service.submit(miss)
+            self.assertEqual(caught.exception.status, 503)
+            restarted = RodinService(self.temporary.name, '')
+            self.assertEqual(restarted.submit(dict(reuse, id=str(uuid4())))['id'], ready_id)
+            provider.assert_not_called()
+
     def test_background_updates_job_without_browser_and_unlocks_key(self):
         job_id = self.submitted()
         with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
@@ -272,6 +304,42 @@ class ServiceTests(unittest.TestCase):
         with patch('rodin_service.time.time', return_value=restarted.load(job_id)['checked'] + 6), \
              patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
             self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
+            provider.assert_called_once_with('test-only-key', 'status', {'subscription_key': 'private-subscription'})
+
+    def test_late_auth_rejections_do_not_disable_the_reenabled_key(self):
+        stale_id = self.submitted()
+        reject_id = self.submitted(self.payload([PNG + b'-reject']))
+        status_entered, submit_entered, release = (threading.Event() for _ in range(3))
+        def reject_old_requests(_key, action, *_args):
+            if action == 'rodin':
+                submit_entered.set()
+                release.wait(3)
+            elif threading.current_thread() is worker:
+                status_entered.set()
+                release.wait(3)
+            raise RejectedKey('密钥被拒', 502)
+
+        worker = threading.Thread(target=self.service.refresh, args=(stale_id,), daemon=True)
+        with patch('rodin_service.provider_json', side_effect=reject_old_requests):
+            worker.start()
+            stale_submit = self.service.submit(self.payload([PNG + b'-stale-submit']))
+            try:
+                self.assertTrue(status_entered.wait(2))
+                self.assertTrue(submit_entered.wait(2))
+                self.service.refresh(reject_id)
+                self.assertFalse(self.service.config()[0])
+                self.service.set_api_key('test-only-key')
+            finally:
+                release.set()
+                worker.join(3)
+                deadline = time.monotonic() + 3
+                while self.service.job_status(stale_submit['id'])['status'] == 'submitting' and time.monotonic() < deadline:
+                    time.sleep(.01)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(self.service.job_status(stale_submit['id'])['status'], 'failed')
+            self.assertTrue(self.service.config()[0])
+        with patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
+            self.assertEqual(self.service.refresh(stale_id)['status'], 'generating')
             provider.assert_called_once_with('test-only-key', 'status', {'subscription_key': 'private-subscription'})
 
 
