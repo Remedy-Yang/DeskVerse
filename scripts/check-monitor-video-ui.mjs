@@ -15,7 +15,10 @@ try {
   URL.revokeObjectURL=url=>{window.monitorBlobUrls.delete(url);revokeUrl(url);};
   const OriginalImage=window.Image;
   window.Image=class extends OriginalImage {
-   set src(url){if(!window.holdMonitorPhoto||!url.startsWith('blob:'))super.src=url;}
+   set src(url){
+    if(window.holdMonitorPhoto&&url.startsWith('blob:'))window.releaseMonitorPhoto=()=>{super.src=url;};
+    else super.src=url;
+   }
    get src(){return super.src;}
   };
   document.createElement=(name,...options)=>{
@@ -45,13 +48,23 @@ try {
  await text('monitor-video-sound','静音');
  await page.evaluate(()=>{window.holdMonitorPhoto=true;});
  await page.locator('#monitor-photo-choose').click();
- await page.locator('#monitor-photo-file').setInputFiles({name:'slow.png',mimeType:'image/png',buffer:Buffer.from('slow')});
+ const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII=','base64');
+ await page.locator('#monitor-photo-file').setInputFiles({name:'slow.png',mimeType:'image/png',buffer:pixel});
  await text('monitor-video-status','正在载入屏幕内容…');
  await page.locator('#monitor-video-sound').click({timeout:2000});
  await text('monitor-video-sound','开启声音');
  await page.locator('#monitor-video-toggle').click({timeout:2000});
  await text('monitor-video-toggle','播放');
- // 重新加载后验证方案复制，避免等待刻意挂起的图片载入。
+ await page.evaluate(()=>{window.monitorVideos.findLast(video=>video.src.startsWith('blob:')).src='data:video/mp4,broken';});
+ await text('monitor-video-status','视频播放失败，请重新选择视频或切换屏幕内容。');
+ await page.evaluate(()=>window.releaseMonitorPhoto());
+ await text('monitor-video-name','slow.png');
+ assert.equal(await page.locator('#monitor-video-status').isVisible(),false,'Successful photo replacement must clear the old video error');
+ await page.evaluate(()=>{window.holdMonitorPhoto=false;});
+ await page.locator('#monitor-photo-choose').click();
+ await page.locator('#monitor-photo-file').setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('broken')});
+ await text('monitor-video-status','无法读取照片，请选择 JPG、PNG 或 WebP 图片。');
+ assert.equal(await page.locator('#monitor-video-name').innerText(),'slow.png');
  await page.reload();
  await page.waitForFunction(()=>window.deskverse?.getState().objects.some(o=>o.sourceFile==='monitor_demo.glb')&&document.getElementById('loading').hidden);
  monitor=await page.evaluate(()=>window.deskverse.getState().objects.find(o=>o.sourceFile==='monitor_demo.glb').id);

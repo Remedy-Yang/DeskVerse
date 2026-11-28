@@ -18,6 +18,17 @@ test('Penetration and below-floor placement warn without enforcing a floor const
  const pose=capturePose(object);object.position.y=-100;assert.ok(assessTransform(object,pose,colliders(table),{floorY:-10}).detected);near(object.position.y,-100);
  const floating=mesh(30,1,0),previous=capturePose(floating);floating.position.y=-100;const warning=assessTransform(floating,previous,[],{floorY:0});assert.equal(warning.kind,'floor');near(floating.position.y,-100);
 });
+test('Floor warnings ignore a hidden display overlay but still detect solid geometry',()=>{
+ const root=new T.Group();root.rotation.x=Math.PI/2;
+ const screen=new T.Mesh(new T.PlaneGeometry(2,2));
+ screen.position.z=1.05;screen.visible=false;screen.userData.renderOnly=true;screen.userData.noCollision=true;
+ root.add(mesh(0,0,0),screen);root.position.y=1;
+ const records=[{id:'monitor',root}],options={floorY:0};
+ const warnings=()=>[assessTransform(root,null,[],options).kind,sceneContact(records,options).kind];
+ assert.deepEqual(warnings(),[null,null]);
+ root.position.y=.95;
+ assert.deepEqual(warnings(),['floor','floor']);
+});
 test('Separate furniture parts leave usable empty leg space',()=>{
  const desk=new T.Group();desk.add(mesh(-10,4,0,2,8,8),mesh(10,4,0,2,8,8),mesh(0,9,0,22,2,8));
  const chair=mesh(0,2,12,4,4,4),pose=capturePose(chair);chair.position.z=0;assert.equal(assessTransform(chair,pose,colliders(desk)).detected,false);

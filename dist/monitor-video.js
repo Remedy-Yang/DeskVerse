@@ -163,6 +163,7 @@ function createPlayer(updateScreen, onChange, initial) {
   function show(next, playback) {
     const previous = current;
     current = next;
+    error = '';
     if (active) updateScreen(next);
     releaseMedia(previous);
     const video = next.video;
