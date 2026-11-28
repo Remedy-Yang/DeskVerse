@@ -90,6 +90,3 @@ export function applyReferenceSize(record,category,index=profileFor(category).de
  }else{const dimensions=getDimensions(record).toArray(),axis=['x','y','z'][dimensions.indexOf(Math.max(...dimensions))];setDimension(record,axis,size,true);}
  record.referenceCategoryId=profile.id;record.referenceSizeIndex=index;record.activeSizeVariantId=null;record.calibrated=false;
 }
-const preferenceKey='deskverse-photo-categories';
-export function photoCategory(storage,id){try{const value=JSON.parse(storage.getItem(preferenceKey)||'{}')[id];return value==='auto'||REFERENCE_PROFILES.some(profile=>profile.id===value)?value:null;}catch{return null;}}
-export function savePhotoCategory(storage,id,category){try{const values=JSON.parse(storage.getItem(preferenceKey)||'{}');storage.setItem(preferenceKey,JSON.stringify({...values,[id]:category}));}catch{}}

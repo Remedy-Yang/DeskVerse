@@ -2,6 +2,7 @@ import base64
 from email import policy
 from email.parser import BytesParser
 from functools import partial
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -15,13 +16,26 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from rodin_service import (MAX_IMAGE_BYTES, RodinService, ServiceError, decode_image,
+from rodin_service import (MAX_IMAGE_BYTES, RejectedKey, RodinService, ServiceError, decode_image,
                            decode_images, download_glb, load_api_key, provider_json,
                            valid_id)
-from start import DeskVerseServer, Handler
+from start import DeskVerseServer, Handler, _claim_task_store
 
 PNG = b'\x89PNG\r\n\x1a\n' + b'local-test-image'
 SUBMISSION = {'uuid': str(uuid4()), 'jobs': {'subscription_key': 'private-subscription'}, 'consumed': 0.5}
+
+
+class ServerInstanceTests(unittest.TestCase):
+    def test_task_store_rejects_second_writer_until_owner_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = _claim_task_store(root)
+            try:
+                with self.assertRaisesRegex(SystemExit, '使用现有服务'):
+                    _claim_task_store(root)
+            finally:
+                os.close(first)
+            os.close(_claim_task_store(root))
 
 
 class ServiceTests(unittest.TestCase):
@@ -144,6 +158,129 @@ class ServiceTests(unittest.TestCase):
             another_id = self.payload()
             self.assertEqual(self.service.submit(another_id)['id'], job_id)
             provider.assert_not_called()
+        restarted = RodinService(self.temporary.name, 'test-only-key')
+        self.assertEqual(restarted.load(another_id['id'])['id'], job_id)
+        self.assertEqual(len(restarted.list_jobs()), 1)
+
+    def test_local_lookup_reuses_ready_model_without_a_usable_key(self):
+        original = self.payload()
+        ready_id = self.submitted(original)
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
+                   {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]), \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'):
+            self.service.refresh(ready_id)
+        miss = self.payload([PNG + b'-different'])
+        pending_id = self.submitted(self.payload([PNG + b'-pending']))
+        with patch('rodin_service.provider_json', side_effect=RejectedKey('密钥被拒', 502)) as provider:
+            with self.assertRaises(ServiceError) as caught:
+                self.service.submit(dict(miss, reuseOnly=True))
+            self.assertEqual(caught.exception.status, 404)
+            provider.assert_not_called()
+            self.service.refresh(pending_id)
+            provider.reset_mock()
+            self.assertFalse(self.service.config()[0])
+            self.assertEqual(self.service.submit(original)['id'], ready_id)
+            reuse = self.payload()
+            del reuse['confirmed']
+            reuse['reuseOnly'] = True
+            result = self.service.submit(reuse)
+            self.assertEqual(result['id'], ready_id)
+            self.assertEqual(result['status'], 'ready')
+            self.assertEqual(self.service.model_path(reuse['id']).read_bytes(), b'glTF-result')
+            with self.assertRaises(ServiceError) as caught:
+                self.service.submit(miss)
+            self.assertEqual(caught.exception.status, 503)
+            restarted = RodinService(self.temporary.name, '')
+            self.assertEqual(restarted.submit(dict(reuse, id=str(uuid4())))['id'], ready_id)
+            provider.assert_not_called()
+
+    def test_local_lookup_returns_failed_details_but_can_reuse_a_later_retry(self):
+        failed_id = self.submitted()
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
+                   {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]), \
+             patch('rodin_service.download_glb', side_effect=ServiceError('GLB 超限', 413)):
+            self.service.refresh(failed_id)
+        lookup = self.payload()
+        del lookup['confirmed']
+        lookup['reuseOnly'] = True
+        with patch('rodin_service.provider_json') as provider:
+            result = self.service.submit(lookup)
+            self.assertEqual((result['id'], result['status'], result['error'], result['consumed']),
+                             (failed_id, 'failed', 'GLB 超限', 0.5))
+            self.assertEqual(self.service.job_status(lookup['id'])['id'], failed_id)
+            provider.assert_not_called()
+        retry_id = self.submitted()
+        self.assertNotEqual(retry_id, failed_id)
+        with patch('rodin_service.provider_json') as provider:
+            self.assertEqual(self.service.submit(dict(lookup, id=str(uuid4())))['id'], retry_id)
+            provider.assert_not_called()
+
+    def test_background_updates_job_without_browser_and_unlocks_key(self):
+        job_id = self.submitted()
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
+                   {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]), \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'):
+            worker, = self.service.advance_jobs()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
+        self.service.set_api_key('another-test-key')
+
+    def test_slow_background_download_does_not_block_reads_or_other_jobs(self):
+        job_id = self.submitted()
+        started, release, queried = threading.Event(), threading.Event(), threading.Event()
+        def download(url):
+            if url.endswith('slow.glb'):
+                started.set()
+                release.wait(4)
+            return b'glTF-result'
+        def query():
+            self.service.config()
+            self.service.job_status(job_id)
+            self.service.refresh(job_id)
+            queried.set()
+        responses = [{'jobs': [{'status': 'Done'}]},
+                     {'list': [{'name': 'result.glb', 'url': 'https://example.com/slow.glb'}]},
+                     {'jobs': [{'status': 'Done'}]},
+                     {'list': [{'name': 'result.glb', 'url': 'https://example.com/fast.glb'}]}]
+        with patch('rodin_service.provider_json', side_effect=responses) as provider, \
+             patch('rodin_service.download_glb', side_effect=download):
+            worker, = self.service.advance_jobs()
+            reader = threading.Thread(target=query, daemon=True)
+            try:
+                self.assertTrue(started.wait(1))
+                reader.start()
+                self.assertTrue(queried.wait(1), '本机读取与同任务去重不能等待上游下载')
+                other = self.submitted(self.payload([PNG + b'-other']))
+                second_worker, = self.service.advance_jobs()
+                second_worker.join(2)
+                self.assertEqual(self.service.job_status(other)['status'], 'ready')
+                self.assertEqual(self.service.job_status(job_id)['status'], 'queued')
+            finally:
+                release.set()
+                worker.join(2)
+                if reader.ident is not None:
+                    reader.join(2)
+            self.assertEqual(provider.call_count, 4)
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
+
+    def test_incomplete_glb_response_retries_download_only(self):
+        job_id = self.submitted()
+        fixture = b'glTF\x02\0\0\0\x14\0\0\0' + bytes(8)
+        result = {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]}, result, result]) as provider, \
+             patch('rodin_service.socket.getaddrinfo', return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]), \
+             patch('rodin_service.build_opener') as opener:
+            opener.return_value.open.return_value.__enter__.return_value.read.side_effect = [IncompleteRead(b'partial'), fixture]
+            self.service.refresh(job_id)
+            job = self.service.load(job_id)
+            self.assertEqual(job['status'], 'downloading')
+            job['checked'] = 0
+            self.service.save(job)
+            self.service.refresh(job_id)
+            self.assertEqual([call.args[1] for call in provider.call_args_list], ['status', 'download', 'download'])
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), fixture)
+
     def test_multi_image_fingerprint_distinguishes_order_content_and_count(self):
         first = self.payload([PNG, PNG + b'-second'])
         job_id = self.submitted(first)
@@ -168,11 +305,146 @@ class ServiceTests(unittest.TestCase):
 
     def test_session_key_can_be_restored_after_restart_with_pending_jobs(self):
         job_id = self.submitted()
-        restarted = RodinService(self.temporary.name, '')
+        restarted = RodinService(self.temporary.name, 'startup-key')
+        with patch('rodin_service.provider_json') as provider:
+            self.assertEqual(restarted.advance_jobs(), ())
+            provider.assert_not_called()
+        self.assertIn('已暂停', restarted.job_status(job_id)['error'])
         restarted.set_api_key('test-only-key')
         with patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
             self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
             self.assertEqual(provider.call_args.args[0], 'test-only-key')
+
+    def test_legacy_pending_job_protects_current_key(self):
+        job_id = self.submitted()
+        job = self.service.load(job_id)
+        del job['keyFingerprint']
+        self.service.save(job)
+        restarted = RodinService(self.temporary.name, 'test-only-key')
+        with self.assertRaises(ServiceError) as caught:
+            restarted.set_api_key('other-key')
+        self.assertEqual(caught.exception.status, 409)
+        with patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
+            self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
+            self.assertEqual(provider.call_args.args[0], 'test-only-key')
+
+    def test_rejected_key_can_be_corrected_without_resubmitting_legacy_job(self):
+        job_id = self.submitted()
+        job = self.service.load(job_id)
+        del job['keyFingerprint']
+        self.service.save(job)
+        restarted = RodinService(self.temporary.name, '')
+        restarted.set_api_key('mistyped-key')
+        with patch('rodin_service.build_opener') as opener:
+            open_request = opener.return_value.open
+            open_request.side_effect = HTTPError('https://api.hyper3d.ai/', 401, 'Unauthorized', {}, None)
+            worker, = restarted.advance_jobs()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(restarted.config()[0])
+            self.assertEqual(restarted.job_status(job_id)['status'], 'queued')
+            self.assertEqual(restarted.advance_jobs(), ())
+            open_request.assert_called_once()
+        restarted.set_api_key('test-only-key')
+        with patch('rodin_service.time.time', return_value=restarted.load(job_id)['checked'] + 6), \
+             patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
+            self.assertEqual(restarted.refresh(job_id)['status'], 'generating')
+            provider.assert_called_once_with('test-only-key', 'status', {'subscription_key': 'private-subscription'})
+
+    def test_current_submission_auth_rejection_blocks_new_paid_jobs(self):
+        with patch('rodin_service.build_opener') as opener:
+            open_request = opener.return_value.open
+            open_request.side_effect = HTTPError('https://api.hyper3d.ai/', 401, 'Unauthorized', {}, None)
+            job_id = self.service.submit(self.payload())['id']
+            deadline = time.monotonic() + 3
+            while self.service.job_status(job_id)['status'] == 'submitting' and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(self.service.job_status(job_id)['status'], 'failed')
+            self.assertFalse(self.service.config()[0])
+            with self.assertRaises(ServiceError) as caught:
+                self.service.submit(self.payload([PNG + b'-new']))
+            self.assertEqual(caught.exception.status, 503)
+            open_request.assert_called_once()
+
+    def test_late_auth_rejections_do_not_disable_the_reenabled_key(self):
+        stale_id = self.submitted()
+        reject_id = self.submitted(self.payload([PNG + b'-reject']))
+        status_entered, submit_entered, release = (threading.Event() for _ in range(3))
+        def reject_old_requests(_key, action, *_args):
+            if action == 'rodin':
+                submit_entered.set()
+                release.wait(3)
+            elif threading.current_thread() is worker:
+                status_entered.set()
+                release.wait(3)
+            raise RejectedKey('密钥被拒', 502)
+
+        worker = threading.Thread(target=self.service.refresh, args=(stale_id,), daemon=True)
+        with patch('rodin_service.provider_json', side_effect=reject_old_requests):
+            worker.start()
+            stale_submit = self.service.submit(self.payload([PNG + b'-stale-submit']))
+            try:
+                self.assertTrue(status_entered.wait(2))
+                self.assertTrue(submit_entered.wait(2))
+                self.service.refresh(reject_id)
+                self.assertFalse(self.service.config()[0])
+                self.service.set_api_key('test-only-key')
+            finally:
+                release.set()
+                worker.join(3)
+                deadline = time.monotonic() + 3
+                while self.service.job_status(stale_submit['id'])['status'] == 'submitting' and time.monotonic() < deadline:
+                    time.sleep(.01)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(self.service.job_status(stale_submit['id'])['status'], 'failed')
+            self.assertTrue(self.service.config()[0])
+        with patch('rodin_service.provider_json', return_value={'jobs': [{'status': 'Generating'}]}) as provider:
+            self.assertEqual(self.service.refresh(stale_id)['status'], 'generating')
+            provider.assert_called_once_with('test-only-key', 'status', {'subscription_key': 'private-subscription'})
+
+    def test_stale_download_auth_rejection_preserves_completed_status(self):
+        job_id = self.submitted()
+
+        def old_request(_key, action, _payload):
+            if action == 'status':
+                return {'jobs': [{'status': 'Done'}]}
+            self.assertEqual(action, 'download')
+            self.service.set_api_key('test-only-key')
+            raise RejectedKey('旧请求被拒', 502)
+
+        with patch('rodin_service.provider_json', side_effect=old_request):
+            self.service.refresh(job_id)
+        job = self.service.job_status(job_id)
+        self.assertEqual((job['status'], job['error']), ('downloading', ''))
+        self.assertTrue(self.service.config()[0])
+        result = {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}
+        with patch('rodin_service.provider_json', return_value=result) as provider, \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'):
+            self.assertEqual(self.service.refresh(job_id)['status'], 'ready')
+            provider.assert_called_once_with('test-only-key', 'download', {'task_uuid': SUBMISSION['uuid']})
+        self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
+
+    def test_stale_download_auth_rejection_preserves_disk_error(self):
+        job_id = self.submitted()
+        result = {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}
+        with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]}, result]), \
+             patch('rodin_service.download_glb', return_value=b'glTF-result'), \
+             patch('rodin_service.Path.write_bytes', side_effect=OSError('disk full')):
+            failed = self.service.refresh(job_id)
+        self.assertEqual(failed['status'], 'downloading')
+        self.assertIn('磁盘剩余空间', failed['error'])
+
+        def old_download(_key, action, _payload):
+            self.assertEqual(action, 'download')
+            self.service.set_api_key('test-only-key')
+            raise RejectedKey('旧请求被拒', 502)
+
+        with patch('rodin_service.time.time', return_value=self.service.load(job_id)['checked'] + 6), \
+             patch('rodin_service.provider_json', side_effect=old_download) as provider:
+            self.service.refresh(job_id)
+            provider.assert_called_once()
+        self.assertEqual(self.service.job_status(job_id)['error'], failed['error'])
+        self.assertTrue(self.service.config()[0])
 
 
     def test_task_subscriptions_are_never_returned_to_browser(self):

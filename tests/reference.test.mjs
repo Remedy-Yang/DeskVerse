@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {normalizeModel,getDimensions,boundsOf} from '../dist/core.js';
-import {REFERENCE_PROFILES,inferCategory,profileFor,prepareReferenceModel,measureReferenceModel,applyReferenceSize,orientRecord,rotateRecord,setModelOrientation,photoCategory,savePhotoCategory} from '../dist/reference.js';
+import {REFERENCE_PROFILES,inferCategory,profileFor,prepareReferenceModel,measureReferenceModel,applyReferenceSize,orientRecord,rotateRecord,setModelOrientation} from '../dist/reference.js';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,`${a} != ${b}`);
 function makeRecord(dimensions=[2,.6,.6],category='bottle'){
  const model=new T.Mesh(new T.BoxGeometry(...dimensions)),prepared=prepareReferenceModel(model,{category,automatic:true}),r={...normalizeModel(prepared.model,32),...prepared,sizeVariants:[{id:'merchant-size'}],calibrated:false};r.root.position.set(12,0,4);return r;
@@ -46,8 +46,4 @@ test('Flipping and automatic correction preserve physical size, bottom height an
 test('Reference choices stay independent of merchant variants and do not imply calibration',()=>{
  const r=makeRecord();r.calibrated=true;applyReferenceSize(r,'cup',2);assert.equal(r.calibrated,false);assert.equal(r.activeSizeVariantId,null);assert.equal(r.sizeVariants[0].id,'merchant-size');
  assert.deepEqual(getDimensions(r).toArray().map(n=>+n.toFixed(3)),[8.5,28,8.5]);assert.equal(profileFor('unknown').id,'generic');
-});
-test('Photo categories persist for reimport and tolerate unavailable or corrupt storage',()=>{
- let value=null;const storage={getItem:()=>value,setItem:(_,next)=>{value=next;}};savePhotoCategory(storage,'job','cup');assert.equal(photoCategory(storage,'job'),'cup');
- value='bad json';assert.equal(photoCategory(storage,'job'),null);assert.doesNotThrow(()=>savePhotoCategory({getItem:()=>{throw new Error('unavailable');}},'job','cup'));
 });
