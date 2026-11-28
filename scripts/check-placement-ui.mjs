@@ -37,6 +37,7 @@ try{
  await page.locator('[data-panel-tab="assets"]').click();
  await page.locator('#photo-open').click();
  await page.locator('#photo-input').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aKYQAAAAASUVORK5CYII=','base64')});
+ await page.locator('#photo-name').fill(process.env.PHOTO_MODEL_NAME||'易拉罐');
  await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4&&document.getElementById('loading').hidden,null,{timeout:60000});
  let photo=(await state()).objects.at(-1),photoId=photo.id;

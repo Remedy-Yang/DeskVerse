@@ -63,6 +63,11 @@ try{
    const payload=request.postDataJSON();assert.equal('image' in payload,false);assert.equal(request.headers()['x-deskverse-token'],'mock-only');
    if(payload.reuseOnly===true){
     localLookups++;assert.equal('confirmed' in payload,false);
+    if(importRace){
+     assert.deepEqual(payload.images,expectedImages);assert.equal(payload.name,'保温杯测试');
+     importRace.aliases.push(payload.id);
+     return route.fulfill({status:502,json:{error:'模拟查找响应丢失'}});
+    }
     if(payload.images[0]===expectedImages[1]){
      assert.deepEqual(payload.images,[...expectedImages].reverse());
      if(configured)retryLookupId=payload.id;
@@ -94,7 +99,7 @@ try{
    const id=path.split('/').at(-1);
    if(importRace?.aliases.includes(id)){
     await (id===importRace.aliases[0]?importRace.oldAlias:importRace.newAlias).promise;
-    return route.fulfill({json:{id:reusedId,name:'恢复同组照片',status:'ready',modelUrl:'/assets/demo-lamp.glb'}});
+    return route.fulfill({json:{id:reusedId,name:'鼠标',status:'ready',modelUrl:'/assets/demo-lamp.glb'}});
    }
    if(id===inFlightId)return route.fulfill({json:{id,name:'在途任务',status:failLookup?'failed':'downloading',imageCount:2,consumed:.5,error:failLookup?'GLB 超限':''}});
    if(id===requestId){
@@ -278,7 +283,7 @@ try{
  await page.locator('#photo-submit').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===5);
  assert.equal(submissions,4);
- // 两次提交都未收到响应；旧任务开始下载后，新提交仍能决定最终入场类别。
+ // 本机查找响应丢失时，正在下载的同组模型仍采用本次名称预览的类别。
  await reload();
  await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden,null,{timeout:60000});
  importRace={aliases:[],oldAlias:gate(),newAlias:gate(),glb:gate(),downloading:gate()};
@@ -288,25 +293,40 @@ try{
  },{times:1});
  await page.locator('#photo-open').click();
  await page.locator('#photo-input').setInputFiles([firstPhoto,secondPhoto]);
- await page.locator('#photo-category').selectOption('cup');
+ await page.locator('#photo-category').selectOption('bottle');
  await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
  await page.locator('#photo-error').waitFor({state:'visible'});
  await page.locator('#photo-close').click();importRace.oldAlias.resolve();await importRace.downloading.promise;
  await page.locator('#photo-open').click();
  await page.locator('[data-remove-photo="1"]').click();await page.locator('#photo-input').setInputFiles(secondPhoto);
- await page.locator('#photo-category').selectOption('bottle');
- await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await page.locator('#photo-name').fill('保温杯测试');await page.locator('#photo-category').selectOption('auto');
+ assert.match(await page.locator('#photo-reference-size').textContent(),/保温杯.*7\.5 × 24 × 7\.6 cm/);
+ await lookup.click();
  await page.locator('#photo-error').waitFor({state:'visible'});
  assert.equal(importRace.aliases.length,2);
  await page.locator('#photo-close').click();importRace.glb.resolve();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
- assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.at(-1).referenceSize.category),'bottle');
+ const placed=await page.evaluate(()=>window.deskverse.getState().objects.at(-1));
+ assert.equal(placed.name,'鼠标');assert.equal(placed.referenceSize.category,'cup');
+ assert.deepEqual(placed.dimensionsCm.map(value=>+value.toFixed(3)),[7.5,24,7.6]);
+ // 新付费请求已发起但响应未到；之后的手动改类和删除不能被别名回复撤销。
+ await page.locator('#photo-open').click();
+ await page.locator('[data-remove-photo="1"]').click();await page.locator('#photo-input').setInputFiles(secondPhoto);
+ await page.locator('#photo-category').selectOption('bottle');
+ await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await page.locator('#photo-error').waitFor({state:'visible'});
+ assert.equal(importRace.aliases.length,3);
+ await page.locator('#photo-close').click();
+ await page.locator('#reference-category').selectOption('mug');
  await page.locator('#delete-object').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);
  importRace.newAlias.resolve();
  await page.waitForFunction(()=>document.querySelectorAll('.generation-job').length===1);
  assert.equal(await page.locator('.generation-job button').isEnabled(),true);
  assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.length),3);
+ await page.locator('.generation-job button').click();
+ await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.at(-1).referenceSize.category),'mug');
  leavingPage=true;
  await page.close();
  const mobile=await context.newPage();await mobile.setViewportSize({width:390,height:844});mobile.on('pageerror',error=>consoleErrors.push(error.message));
@@ -317,9 +337,9 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,6);assert.ok(recoveryLookups>=3);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
+ assert.equal(submissions,6);assert.equal(localLookups,5);assert.ok(recoveryLookups>=3);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
- console.log('Photo UI verified: multi-photo limits, consent, stale replies, explicit retry, and latest category at scene insertion after two uncertain submissions.');
+ console.log('Photo UI verified: consent, alias recovery, lookup preview/category agreement, and protection of manual recategorization and deletion after late replies.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
 }catch(error){
  releaseRecovery();
