@@ -23,6 +23,7 @@ MAX_IMAGE_COUNT = 5
 MAX_MODEL_BYTES = 80 * 1024 * 1024
 API_BASE = 'https://api.hyper3d.com/api/v2/'
 REFRESHABLE = ('queued', 'generating', 'downloading')
+MAX_REFRESH_WORKERS = 2
 
 
 def key_fingerprint(key):
@@ -211,6 +212,7 @@ class RodinService:
         self.models.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.refreshing = set()
+        self.refresh_workers = {}
         self.key_generation = 0
         self.key_rejected = False
         self.session_key = False
@@ -342,15 +344,31 @@ class RodinService:
 
     def advance_jobs(self):
         with self.lock:
-            if not self.key or self.key_rejected:
-                return
-            active = [job['id'] for job in self.list_jobs()
-                      if job['status'] in REFRESHABLE]
-        for job_id in active:
-            try:
-                self.refresh(job_id)
-            except Exception:
-                logging.exception('无法更新本机建模任务 %s', job_id)
+            self.refresh_workers = {job_id: worker for job_id, worker in self.refresh_workers.items() if worker.is_alive()}
+            slots = MAX_REFRESH_WORKERS - len(self.refresh_workers)
+            if not slots or not self.key or self.key_rejected:
+                return ()
+            fingerprint, now = key_fingerprint(self.key), time.time()
+            active = []
+            for path in self.jobs.glob('*.json'):
+                job = json.loads(path.read_text(encoding='utf-8'))
+                if job['id'] not in self.refresh_workers and self._can_refresh(job, fingerprint, now):
+                    active.append(job)
+            active.sort(key=lambda job: job.get('checked', 0))
+            workers = []
+            for job in active[:slots]:
+                job_id = job['id']
+                worker = threading.Thread(target=self._refresh_background, args=(job_id,), daemon=True)
+                self.refresh_workers[job_id] = worker
+                worker.start()
+                workers.append(worker)
+            return tuple(workers)
+
+    def _refresh_background(self, job_id):
+        try:
+            self.refresh(job_id)
+        except Exception:
+            logging.exception('无法更新本机建模任务 %s', job_id)
 
     def job_status(self, job_id):
         with self.lock:
@@ -363,15 +381,16 @@ class RodinService:
                 job['error'] = 'Rodin 已拒绝当前密钥，请重新配置后继续查询。'
             return self.public(job)
 
+    def _can_refresh(self, job, fingerprint, now):
+        return (job['status'] in REFRESHABLE and job.get('keyFingerprint') in (None, fingerprint)
+                and job['id'] not in self.refreshing and now - job.get('checked', 0) >= 5)
+
     def refresh(self, job_id):
         with self.lock:
             job = self.load(job_id)
             job_id = job['id']
             key = self.key
-            fingerprint = job.get('keyFingerprint')
-            if (job['status'] not in REFRESHABLE or not key or self.key_rejected
-                    or fingerprint and fingerprint != key_fingerprint(key)
-                    or job_id in self.refreshing or time.time() - job.get('checked', 0) < 5):
+            if not key or self.key_rejected or not self._can_refresh(job, key_fingerprint(key), time.time()):
                 return self.public(job)
             key_generation = self.key_generation
             self.refreshing.add(job_id)

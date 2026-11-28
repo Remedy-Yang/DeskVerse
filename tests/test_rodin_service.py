@@ -19,10 +19,23 @@ from uuid import uuid4
 from rodin_service import (MAX_IMAGE_BYTES, RejectedKey, RodinService, ServiceError, decode_image,
                            decode_images, download_glb, load_api_key, provider_json,
                            valid_id)
-from start import DeskVerseServer, Handler
+from start import DeskVerseServer, Handler, _claim_task_store
 
 PNG = b'\x89PNG\r\n\x1a\n' + b'local-test-image'
 SUBMISSION = {'uuid': str(uuid4()), 'jobs': {'subscription_key': 'private-subscription'}, 'consumed': 0.5}
+
+
+class ServerInstanceTests(unittest.TestCase):
+    def test_task_store_rejects_second_writer_until_owner_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = _claim_task_store(root)
+            try:
+                with self.assertRaisesRegex(SystemExit, '使用现有服务'):
+                    _claim_task_store(root)
+            finally:
+                os.close(first)
+            os.close(_claim_task_store(root))
 
 
 class ServiceTests(unittest.TestCase):
@@ -207,16 +220,19 @@ class ServiceTests(unittest.TestCase):
         with patch('rodin_service.provider_json', side_effect=[{'jobs': [{'status': 'Done'}]},
                    {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]), \
              patch('rodin_service.download_glb', return_value=b'glTF-result'):
-            self.service.advance_jobs()
+            worker, = self.service.advance_jobs()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
         self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
         self.service.set_api_key('another-test-key')
 
-    def test_slow_background_download_does_not_block_job_reads(self):
+    def test_slow_background_download_does_not_block_reads_or_other_jobs(self):
         job_id = self.submitted()
         started, release, queried = threading.Event(), threading.Event(), threading.Event()
-        def download(_):
-            started.set()
-            release.wait(2)
+        def download(url):
+            if url.endswith('slow.glb'):
+                started.set()
+                release.wait(4)
             return b'glTF-result'
         def query():
             self.service.config()
@@ -224,22 +240,28 @@ class ServiceTests(unittest.TestCase):
             self.service.refresh(job_id)
             queried.set()
         responses = [{'jobs': [{'status': 'Done'}]},
-                     {'list': [{'name': 'result.glb', 'url': 'https://example.com/result.glb'}]}]
+                     {'list': [{'name': 'result.glb', 'url': 'https://example.com/slow.glb'}]},
+                     {'jobs': [{'status': 'Done'}]},
+                     {'list': [{'name': 'result.glb', 'url': 'https://example.com/fast.glb'}]}]
         with patch('rodin_service.provider_json', side_effect=responses) as provider, \
              patch('rodin_service.download_glb', side_effect=download):
-            worker = threading.Thread(target=self.service.advance_jobs, daemon=True)
+            worker, = self.service.advance_jobs()
             reader = threading.Thread(target=query, daemon=True)
-            worker.start()
             try:
                 self.assertTrue(started.wait(1))
                 reader.start()
                 self.assertTrue(queried.wait(1), '本机读取与同任务去重不能等待上游下载')
+                other = self.submitted(self.payload([PNG + b'-other']))
+                second_worker, = self.service.advance_jobs()
+                second_worker.join(2)
+                self.assertEqual(self.service.job_status(other)['status'], 'ready')
+                self.assertEqual(self.service.job_status(job_id)['status'], 'queued')
             finally:
                 release.set()
                 worker.join(2)
                 if reader.ident is not None:
                     reader.join(2)
-            self.assertEqual(provider.call_count, 2)
+            self.assertEqual(provider.call_count, 4)
         self.assertEqual(self.service.model_path(job_id).read_bytes(), b'glTF-result')
 
     def test_incomplete_glb_response_retries_download_only(self):
@@ -250,12 +272,12 @@ class ServiceTests(unittest.TestCase):
              patch('rodin_service.socket.getaddrinfo', return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]), \
              patch('rodin_service.build_opener') as opener:
             opener.return_value.open.return_value.__enter__.return_value.read.side_effect = [IncompleteRead(b'partial'), fixture]
-            self.service.advance_jobs()
+            self.service.refresh(job_id)
             job = self.service.load(job_id)
             self.assertEqual(job['status'], 'downloading')
             job['checked'] = 0
             self.service.save(job)
-            self.service.advance_jobs()
+            self.service.refresh(job_id)
             self.assertEqual([call.args[1] for call in provider.call_args_list], ['status', 'download', 'download'])
         self.assertEqual(self.service.model_path(job_id).read_bytes(), fixture)
 
@@ -285,7 +307,7 @@ class ServiceTests(unittest.TestCase):
         job_id = self.submitted()
         restarted = RodinService(self.temporary.name, 'startup-key')
         with patch('rodin_service.provider_json') as provider:
-            restarted.advance_jobs()
+            self.assertEqual(restarted.advance_jobs(), ())
             provider.assert_not_called()
         self.assertIn('已暂停', restarted.job_status(job_id)['error'])
         restarted.set_api_key('test-only-key')
@@ -316,10 +338,12 @@ class ServiceTests(unittest.TestCase):
         with patch('rodin_service.build_opener') as opener:
             open_request = opener.return_value.open
             open_request.side_effect = HTTPError('https://api.hyper3d.ai/', 401, 'Unauthorized', {}, None)
-            restarted.advance_jobs()
+            worker, = restarted.advance_jobs()
+            worker.join(2)
+            self.assertFalse(worker.is_alive())
             self.assertFalse(restarted.config()[0])
             self.assertEqual(restarted.job_status(job_id)['status'], 'queued')
-            restarted.advance_jobs()
+            self.assertEqual(restarted.advance_jobs(), ())
             open_request.assert_called_once()
         restarted.set_api_key('test-only-key')
         with patch('rodin_service.time.time', return_value=restarted.load(job_id)['checked'] + 6), \

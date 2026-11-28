@@ -4,6 +4,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
+import os
 from pathlib import Path
 import secrets
 from threading import Event, Thread
@@ -135,12 +136,31 @@ class Handler(SimpleHTTPRequestHandler):
             self.json_response({'error': str(error)}, error.status)
 
 
+def _claim_task_store(root):
+    folder = root / '.deskverse'
+    folder.mkdir(exist_ok=True)
+    fd = os.open(folder / 'service.lock', os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        if os.name == 'nt':
+            from msvcrt import LK_NBLCK, locking
+            locking(fd, LK_NBLCK, 1)
+        else:
+            from fcntl import LOCK_EX, LOCK_NB, flock
+            flock(fd, LOCK_EX | LOCK_NB)
+    except OSError as error:
+        os.close(fd)
+        raise SystemExit('无法锁定本机任务目录；若此目录已启动 DeskVerse，请使用现有服务。') from error
+    return fd
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8000)
     parser.add_argument('--no-browser', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
+    # 后台线程存活期间不释放锁，由操作系统在进程退出时关闭句柄。
+    _claim_task_store(root)
     service = RodinService(root, load_api_key(root))
     handler = partial(Handler, service=service, csrf=secrets.token_urlsafe(32), directory=str(root / 'dist'))
     try:

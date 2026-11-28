@@ -5,6 +5,7 @@ const running=job=>['submitting','queued','generating','downloading'].includes(j
 
 export async function initPhotoGeneration({importModel,isInScene,photoCategories,toast}){
  let config=null,requestId=null,lookedUpId=null,submitting=false,polling=false,savingKey=false;
+ let configVersion=0,dialogVersion=0;
  const photos=[];
  const jobs=new Map(),autoImport=new Set(),importing=new Set();
  const pendingSubmissions=new Map(),categoryOrder=new Map();let submissionOrder=0;
@@ -76,8 +77,10 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   if(!config.configured)$('generation-key-settings').open=true;updateSubmit();
  }
  async function loadConfig(){
-  try{config=await api('config');renderConfig();}
-  catch(error){config=null;$('generation-config').textContent=error.message;updateSubmit();}
+  if(savingKey)return;
+  const version=++configVersion;
+  try{const latest=await api('config');if(version!==configVersion)return;config=latest;renderConfig();}
+  catch(error){if(version!==configVersion)return;config=null;$('generation-config').textContent=error.message;updateSubmit();}
  }
  function applySubmittedCategory(id,categoryId,order){
   if(order<(categoryOrder.get(id)||0))return;
@@ -94,7 +97,8 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
    if(jobs.get(job.id)!==job||!running(job))continue;
    try{
     let current=await api('jobs/'+job.id);
-    if(jobs.get(job.id)!==job)continue;
+    // 前台操作先确认任务及类别；后台快照可以在下一轮重新读取。
+    if(submitting||jobs.get(job.id)!==job)continue;
     const pending=pendingSubmissions.get(job.id),isCurrentForm=requestId===job.id;
     if(current.id!==job.id){
      jobs.delete(job.id);
@@ -113,25 +117,26 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
      applySubmittedCategory(current.id,pending.categoryId,pending.order);
     }
     jobs.set(current.id,current);renderJobs();updateSubmit();
-    if(pending&&isCurrentForm)showSubmissionResult(current);
+    if(pending&&isCurrentForm&&dialog.open&&pending.dialogVersion===dialogVersion)showSubmissionResult(current);
     if(current.status==='ready'&&autoImport.has(current.id))await importJob(current);
     if(['failed','uncertain'].includes(current.status))autoImport.delete(current.id);
    }
    catch(error){
+    if(submitting||jobs.get(job.id)!==job)continue;
     if(error.status===404)job.error='暂未找到此任务，仍会查询原编号，不会重发。';
     else job.error=error.message;
     renderJobs();
    }
   }}finally{polling=false;}
  }
- $('photo-open').onclick=()=>{showError('');dialog.showModal();loadConfig();};
+ $('photo-open').onclick=()=>{dialogVersion++;$('generation-key').value='';showError('');dialog.showModal();loadConfig();};
  $('photo-close').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{$('generation-key').value='';});
+ dialog.addEventListener('close',()=>{if(!dialog.open)$('generation-key').value='';});
  $('generation-key-form').onsubmit=async event=>{
   event.preventDefault();if(!config?.csrf||submitting||savingKey)return;
   const apiKey=$('generation-key').value.trim();const message=$('generation-key-message');
   if(!apiKey||apiKey.length>4096||/[^\x21-\x7e]/.test(apiKey)){message.textContent='请输入不含空白的有效 API Key。';return;}
-  savingKey=true;message.textContent='正在配置本机服务…';updateSubmit();
+  savingKey=true;++configVersion;message.textContent='正在配置本机服务…';updateSubmit();
   try{config=await api('config',{method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':config.csrf},body:JSON.stringify({apiKey})});$('generation-key').value='';renderConfig();message.textContent='已启用，仅本次服务运行有效；密钥权限和额度将在生成时由 Rodin 校验。';}
   catch(error){message.textContent=error.message;}
   finally{savingKey=false;updateSubmit();}
@@ -152,26 +157,32 @@ export async function initPhotoGeneration({importModel,isInScene,photoCategories
   if((reuseOnly?lookup:submit).disabled)return;
   submitting=reuseOnly?'lookup':'generate';updateSubmit();showError('');
   // 本机查找的别名不能用于发起新的付费任务。
-  const id=reuseOnly?crypto.randomUUID():requestId,csrf=config.csrf,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder;let sent=false;
+  const id=reuseOnly?crypto.randomUUID():requestId,csrf=config.csrf,categoryId=category.value,name=$('photo-name').value.trim(),order=++submissionOrder,opened=dialogVersion;let sent=false;
   try{
    const images=[];for(const {file} of photos)images.push(await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(new Error('照片读取失败。'));reader.readAsDataURL(file);}));
    const options={method:'POST',headers:{'Content-Type':'application/json','X-DeskVerse-Token':csrf},body:JSON.stringify({id,name,images,...(reuseOnly?{reuseOnly:true}:{confirmed:true})})};
    sent=true;const job=await api('jobs',options);
    pendingSubmissions.delete(job.id);
    if(reuseOnly)lookedUpId=job.id;else requestId=job.id;
+   const known=jobs.get(job.id);
+   if(known&&!running(known)&&running(job)){
+    if(dialog.open&&opened===dialogVersion)showSubmissionResult(known,reuseOnly);
+    return;
+   }
    applySubmittedCategory(job.id,categoryId,order);jobs.set(job.id,job);if(running(job)||job.status==='ready')autoImport.add(job.id);renderJobs();
-   showSubmissionResult(job,reuseOnly);if(job.status==='ready')await importJob(job);
+   if(dialog.open&&opened===dialogVersion)showSubmissionResult(job,reuseOnly);
+   if(job.status==='ready')await importJob(job);
    // 同一组照片不自动创建新编号，重复点击只查询已有任务，避免重复扣费。
   }catch(error){
    if(sent&&(!error.status||error.status>=500&&error.status!==503)){
-    if(reuseOnly){showError(error.message);return;}
+    if(reuseOnly){if(dialog.open&&opened===dialogVersion)showError(error.message);return;}
     const message='提交结果待核对；此页面只查询本次任务，不会自动重发。';
     jobs.set(id,{id,name,status:'submitting',imageCount:photos.length,error:message});
-    pendingSubmissions.set(id,{categoryId,order});autoImport.add(id);renderJobs();
-    showError(error.message+' '+message);void poll();
-   }else{showError(error.message);if(!reuseOnly&&error.status===503)await loadConfig();}
+    pendingSubmissions.set(id,{categoryId,order,dialogVersion:opened});autoImport.add(id);renderJobs();
+    if(dialog.open&&opened===dialogVersion)showError(error.message+' '+message);
+   }else{if(dialog.open&&opened===dialogVersion)showError(error.message);if(!reuseOnly&&error.status===503)await loadConfig();}
   }
-  finally{submitting=false;updateSubmit();}
+  finally{submitting=false;updateSubmit();if(pendingSubmissions.has(id))void poll();}
  }
  window.addEventListener('deskverse:change',()=>{
   for(const id of jobs.keys())if(placedJobs.get(id)!==isInScene(id)){renderJobs();break;}

@@ -31,8 +31,12 @@ const reusedId='00000000-0000-4000-8000-000000000123';let requestId,recoveryLook
 const failedId='00000000-0000-4000-8000-000000000456',inFlightId='00000000-0000-4000-8000-000000000789';
 let retryLookupId=null,failLookup=false;
 let failNextConfig=false;
+let beforeConfigRead;
 let releaseRecovery;
 let recoveryGate=new Promise(resolve=>{releaseRecovery=resolve;});
+let releaseResubmission=()=>{},resubmissionStarted;
+const resubmissionPending=new Promise(resolve=>{resubmissionStarted=resolve;});
+const resubmissionGate=new Promise(resolve=>{releaseResubmission=resolve;});
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000},deviceScaleFactor:1,acceptDownloads:true});
  await context.route('**/api/generation/**',async route=>{
@@ -44,6 +48,11 @@ try{
    }else{
     assert.equal(request.method(),'GET');
     if(failNextConfig){failNextConfig=false;return route.fulfill({status:503,json:{error:'模拟配置查询失败'}});}
+    if(beforeConfigRead){
+     const gate=beforeConfigRead, snapshot=config();beforeConfigRead=null;
+     gate.started();await gate.release;
+     return route.fulfill({json:snapshot});
+    }
    }
    return route.fulfill({json:config()});
   }
@@ -68,6 +77,7 @@ try{
    }
    assert.deepEqual(payload.images,expectedImages);assert.equal(configured,true);submissions++;assert.equal(payload.confirmed,true);
    if(submissions===3){
+    resubmissionStarted();await resubmissionGate;
     const existing=jobs.get(reusedId);existing.status='ready';existing.modelUrl='/assets/demo-lamp.glb';
     return route.fulfill({status:202,json:existing});
    }
@@ -130,12 +140,21 @@ try{
  await page.locator('#photo-error').waitFor({state:'visible'});
  assert.match(await page.locator('#photo-error').innerText(),/未找到.*本机任务/);
  assert.equal(localLookups,1);assert.equal(submissions,0);
+ // 先卡住重开时读取的旧配置，再保存密钥；迟到的 GET 不能隐藏付费确认栏。
+ await page.locator('#photo-close').click();
+ let releaseConfigRead,configReadStarted;
+ const configReadPending=new Promise(resolve=>{configReadStarted=resolve;});
+ beforeConfigRead={started:configReadStarted,release:new Promise(resolve=>{releaseConfigRead=resolve;})};
+ await page.locator('#photo-open').click();await configReadPending;
  const settings=page.locator('#generation-key-settings');if(!await settings.evaluate(element=>element.open))await settings.locator('summary').click();
  assert.equal(await page.locator('#generation-key').getAttribute('type'),'password');
  await page.locator('#generation-key').fill(testKey);
  await page.locator('#generation-key-save').click();
  await page.waitForFunction(()=>document.getElementById('generation-key').value===''&&!document.getElementById('photo-consent').disabled);
  assert.equal(keySaves,1);assert.equal(configured,true);assert.ok((await page.locator('#generation-key-message').innerText()).trim());
+ releaseConfigRead();await page.waitForLoadState('networkidle');
+ assert.match(await page.locator('#generation-config').textContent(),/自定义密钥已启用/);
+ assert.equal(await page.locator('#photo-consent').isVisible(),true);
  // 配置成功后仍必须遵守 consent gate。
  assert.equal(await page.locator('#photo-submit').isDisabled(),true);assert.equal(submissions,0);
  await page.screenshot({path:resolve(output,'photo-dialog-desktop.png'),fullPage:true});
@@ -144,12 +163,15 @@ try{
  await page.locator('#photo-error').waitFor({state:'visible'});
  await page.locator('#photo-close').click();
  failNextConfig=true;await page.locator('#photo-open').click();
+ await page.locator('#generation-key').fill('新弹窗的草稿');
  await page.waitForFunction(()=>document.getElementById('generation-config').textContent==='模拟配置查询失败');
  releaseRecovery();
- await page.locator('#photo-dialog').waitFor({state:'hidden'});
  assert.equal(await page.locator('#photo-error').isHidden(),true);
  await page.waitForFunction(()=>window.deskverse.getState().objects.some(item=>item.name==='保温杯测试'),null,{timeout:40000});
  assert.equal(submissions,1);
+ assert.equal(await page.locator('#photo-dialog').isVisible(),true);
+ assert.equal(await page.locator('#generation-key').inputValue(),'新弹窗的草稿');
+ await page.locator('#photo-close').click();
  const generated=await page.evaluate(()=>window.deskverse.getState().objects.find(item=>item.name==='保温杯测试'));
  assert.deepEqual(generated.dimensionsCm.map(n=>+n.toFixed(3)),[7.5,24,7.6]);assert.equal(generated.calibrated,false);assert.equal(generated.referenceSize.category,'cup');
  assert.equal(await page.locator('#reference-options button').count(),3);assert.equal(await page.locator('#size-chart-button').isEnabled(),true);
@@ -179,11 +201,19 @@ try{
  await page.locator('#photo-error').waitFor({state:'visible'});
  await page.locator('[data-remove-photo="1"]').click();
  await page.locator('#photo-input').setInputFiles(secondPhoto);
+ await page.locator('#photo-category').selectOption('bottle');
  await page.locator('#photo-consent').check();await page.locator('#photo-submit').click();
+ await resubmissionPending;
+ const oldReply=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/generation/jobs/'+requestId&&response.ok());
+ releaseRecovery();await (await oldReply).finished();
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.equal(await page.locator('.generation-job a').count(),0);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.length),3);
+ releaseResubmission();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===4);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.at(-1).referenceSize.category),'bottle');
  await page.locator('#delete-object').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);
- releaseRecovery();
  await page.waitForFunction(()=>document.querySelectorAll('.generation-job').length===1);
  assert.equal(await page.locator('.generation-job button').isEnabled(),true);
  assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.length),3);
@@ -246,12 +276,13 @@ try{
  const fit=await mobile.locator('#photo-dialog').evaluate(element=>{const box=element.getBoundingClientRect();return {left:box.left,right:box.right,width:window.innerWidth,scroll:element.scrollWidth,client:element.clientWidth};});
  assert.ok(fit.left>=0&&fit.right<=fit.width&&fit.scroll<=fit.client+1,'Mobile dialog must fit viewport without horizontal overflow');
  await mobile.screenshot({path:resolve(output,'photo-dialog-mobile.png'),fullPage:true});
- assert.equal(submissions,4);assert.equal(recoveryLookups,2);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
+ assert.equal(submissions,4);assert.ok(recoveryLookups>=3);assert.equal(historyReads,0);assert.deepEqual(consoleErrors.filter(error=>!['502','404','503'].some(status=>error.includes('status of '+status))),[]);
  await context.close();
  console.log('Photo UI verified: multi-photo limits, consent, polling, import/download, stale configuration lookup, and explicit retry after a looked-up task fails.');
  console.log('All Rodin routes were mocked. No paid generation was submitted. Evidence:',output);
 }catch(error){
  releaseRecovery();
+ releaseResubmission();
  console.error('Browser diagnostics:',consoleErrors);
  for(const context of browser.contexts())for(const page of context.pages()){
   console.error(await page.evaluate(()=>({fatal:document.getElementById('fatal-message')?.textContent,toast:document.getElementById('toast')?.textContent,objects:window.deskverse?.getState().objects.length})).catch(()=>({})));
