@@ -109,6 +109,11 @@ try{
  const mice=sponsor.locator('[data-asset-id]:visible');
  const mouseIds=['legion-m6xs','thinkpad-bluetooth-silent-mouse','yoga-bluetooth-silent-mouse','xiaoxin-m600','xiaoxin-m1'];
  assert.deepEqual(await mice.evaluateAll(items=>items.map(item=>item.dataset.assetId)),mouseIds.map(id=>`lenovo-${id}`));
+ for(const query of ['ThinkPad 蓝牙静音','ThinkPad Bluetooth Silent Mouse']){
+  await search.fill(query);
+  assert.deepEqual(await mice.evaluateAll(items=>items.map(item=>item.dataset.assetId)),['lenovo-thinkpad-bluetooth-silent-mouse']);
+ }
+ await search.fill('');
  for(const id of mouseIds){
   const card=sponsor.locator(`[data-asset-id="lenovo-${id}"]`);
   await card.scrollIntoViewIfNeeded();

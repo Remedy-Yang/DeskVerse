@@ -32,7 +32,7 @@ export const MODEL_ASSETS=[
  lenovo('yoga-pro-16-aura','YOGA Pro 16 Aura','笔记本',36),
  lenovo('xiaoxin-air14','联想小新 Air 14','笔记本',32),
  lenovo('legion-m6xs','拯救者 M6XS 无线游戏鼠标','鼠标',12,[-90,0,0]),
- lenovo('thinkpad-bluetooth-silent-mouse','ThinkPad Bluetooth Silent Mouse','鼠标',11,[90,0,0]),
+ lenovo('thinkpad-bluetooth-silent-mouse','ThinkPad 蓝牙静音鼠标','鼠标',11,[90,0,0]),
  lenovo('yoga-bluetooth-silent-mouse','YOGA 蓝牙静音鼠标','鼠标',11),
  lenovo('xiaoxin-m600','小新 M600 人体工学垂直鼠标','鼠标',12),
  lenovo('xiaoxin-m1','小新 M1 轻音鼠标','鼠标',11),
