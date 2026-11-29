@@ -18,7 +18,7 @@ import {LayoutSchemes} from './workspaces.js';
 import {createStudioFloor,fitDirectionalShadow} from './environment.js';
 import {DeskWireframe} from './desk-view.js';
 import {RENDER_PRESETS,RENDER_SIZES,createRenderCamera,renderSceneCanvas} from './render-export.js';
-import {LAYOUT_ASSETS,legacyModel,validateLayout} from './layout-import.js';
+import {LAYOUT_ASSETS,legacyModel,layoutUploadNames,validateLayout} from './layout-import.js';
 import {initPanelResize} from './panel-resize.js';
 import {initModelLibrary,MODEL_ASSETS} from './model-library.js';
 import {bindAssetLights} from './asset-lights.js';
@@ -640,13 +640,20 @@ $('turn-left').onclick=()=>mutate(r=>r.root.rotation.y-=Math.PI/4);$('turn-right
 $('center-object').onclick=()=>mutate(r=>{r.root.position.x=0;r.root.position.z=0;});
 function removeSelected(){if(!item()||busy||planDrag)return;const r=item();if(r.locked){toast('桌子是固定资产；请在资产页使用“替换当前桌子 GLB”。');return;}transform.detach();scene.remove(r.root);activeIds=activeIds.filter(id=>id!==r.id);surfaceUpdate();refreshCollision();select(activeIds.at(-1));checkpoint();emit();toast('已删除 '+r.name+'，可撤销恢复。');}
 $('delete-object').onclick=removeSelected;$('undo').onclick=()=>{if(!busy&&!planDrag)restore(history.undo());};$('redo').onclick=()=>{if(!busy&&!planDrag)restore(history.redo());};
+// 同一会话中按布局模型标识记住已确认的自定义资源。
+const layoutModelBindings=new Map();
+const layoutModelIdentity=(key,name,sourceFile)=>JSON.stringify([key,name,sourceFile]);
 function exportLayout(){
  const state=exportState(),models={};
  for(const object of state.objects){
   const r=records.get(object.id),source=r.layoutSource;object.modelKey=source.key;object.modelPart=r.furniture==='chair'?'chair':'root';
   object.sizeVariants=structuredClone(r.sizeVariants);object.activeSizeVariantId=r.activeSizeVariantId;
   const modelName=source.modelName||({desk:'固定桌柜',monitor:'显示器','demo-lamp':'示例台灯','demo-monitor':'示例显示器'}[source.builtin])||MODEL_ASSETS.find(asset=>asset.path===source.sourceFile)?.name||fileModelName(source.sourceFile);
-  if(!Object.hasOwn(models,source.key))models[source.key]={modelName,sourceFile:source.sourceFile,role:source.role,builtin:source.builtin,options:source.options};
+  if(!Object.hasOwn(models,source.key)){
+   models[source.key]={modelName,sourceFile:source.sourceFile,role:source.role,builtin:source.builtin,options:source.options};
+   const custom=modelLibrary.find(modelName);
+   if(custom?.buffer&&custom.sourceFile===source.sourceFile)layoutModelBindings.set(layoutModelIdentity(source.key,modelName,source.sourceFile),modelName);
+  }
  }
  const blob=new Blob([JSON.stringify({...state,layoutFormat:'named-models',models,note:'仅保存布局和模型名称；缺少自定义模型时，请同时选择 JSON 和同名原始 GLB。'},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='DeskVerse-layout.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('已导出轻量布局 JSON，不包含模型文件。');
 }
@@ -658,31 +665,47 @@ async function importLayout(files){
  if(!list.length)return;
  if(jsonFiles.length!==1){toast('请选择一个布局 JSON；旧版布局可同时选择所需的原始 GLB。');return;}
  const staged=[],groups=new Map(),sharedSources=new Map(),customBuffers=new Map();let committed=false;
- const catalogByName=new Map(MODEL_ASSETS.map(asset=>[asset.name,asset]));
- const pathFor=descriptor=>{
-  const builtin=Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin)?LAYOUT_ASSETS[descriptor.builtin]:null;
-  const path=builtin?'./assets/'+builtin.file:catalogByName.get(descriptor.modelName)?.path;
-  return path?new URL(path,document.baseURI).href:null;
+ const catalogByPath=new Map();
+ for(const asset of MODEL_ASSETS){
+  catalogByPath.set(asset.path,asset);
+  if(asset.previousPath)catalogByPath.set(asset.previousPath,asset);
+ }
+ // 布局只能引用目录中已知的路径；名称相同的本地模型仍按原文件恢复。
+ const assetFor=descriptor=>{
+  if(Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin))return LAYOUT_ASSETS[descriptor.builtin];
+  const asset=catalogByPath.get(descriptor.sourceFile);
+  // 新路径可能已出现在旧的自定义布局中，命名布局须同时匹配资产名。
+  if(asset?.previousPath&&descriptor.sourceFile===asset.path&&descriptor.modelName!==undefined&&descriptor.modelName!==asset.name)return undefined;
+  return asset;
  };
+ const pathFor=asset=>asset?new URL(asset.file?'./assets/'+asset.file:asset.path,document.baseURI).href:null;
  setBusy(true,'正在读取布局，原场景保持不变…');
  try{
   const state=validateLayout(JSON.parse(await jsonFiles[0].text())),items=[],used=new Set();
   if(state.lighting&&!Object.hasOwn(lightingPresets,state.lighting.preset))throw new Error('未知光照预设。');
-  const seenKeys=new Set(),seenPaths=new Set(),repeatedPaths=new Set();
+  const seenKeys=new Set(),seenPaths=new Set(),repeatedPaths=new Set(),customModels=new Map(),uploads=new Map();
   for(const object of state.objects){
    const legacy=legacyModel(object),key=object.modelKey??legacy.key;
    if(seenKeys.has(key))continue;seenKeys.add(key);
-   const path=pathFor(object.modelKey!==undefined?state.models[object.modelKey]:legacy);
-   if(!path)continue;if(seenPaths.has(path))repeatedPaths.add(path);seenPaths.add(path);
+   const descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy;
+   if(!descriptor||typeof descriptor.sourceFile!=='string'||!['table','item'].includes(descriptor.role)||descriptor.builtin&&!Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin))throw new Error('模型来源无效：'+object.name);
+   const path=pathFor(assetFor(descriptor));
+   if(path){if(seenPaths.has(path))repeatedPaths.add(path);seenPaths.add(path);continue;}
+   customModels.set(key,descriptor);
+  }
+  const uploadNames=layoutUploadNames(customModels);
+  for(const file of list){
+   if(!/\.glb$/i.test(file.name))continue;
+   const matches=uploads.get(file.name)||[];
+   matches.push(file);uploads.set(file.name,matches);
   }
   for(const object of state.objects){
    const legacy=legacyModel(object),descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy,key=object.modelKey??legacy.key;
-   if(!descriptor||typeof descriptor.sourceFile!=='string'||!['table','item'].includes(descriptor.role)||descriptor.builtin&&!Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin))throw new Error('模型来源无效：'+object.name);
    const part=object.modelPart??legacy.part;if(!['root','chair'].includes(part))throw new Error('模型部件无效。');
    let prepared=groups.get(key);
    if(!prepared){
-    let buffer,options=descriptor.options||{},asset=descriptor.builtin?LAYOUT_ASSETS[descriptor.builtin]:null;
-    const path=pathFor(descriptor),catalog=asset?null:catalogByName.get(descriptor.modelName);
+    let buffer,customIdentity,options=descriptor.options||{};
+    const asset=assetFor(descriptor),path=pathFor(asset);
     // 只转交现有导入器使用的字段，禁止 JSON 注入资源 URL 或其他运行时对象。
     options=Object.fromEntries(['name','categoryId','photoGenerated','photoJobId','demo','locked','icon','targetSize','dimensions','rotationDeg','calibrated','calibrateHeightCm','depthCm','surfaceHeightCm','surfaceFootprintCm','x','y','z','yaw','lightEffect'].filter(key=>Object.hasOwn(options,key)).map(key=>[key,options[key]]));
     if(options.lightEffect!==undefined&&!['floor-lamp','light-strip'].includes(options.lightEffect))throw new Error('未知灯具光效。');
@@ -691,19 +714,28 @@ async function importLayout(files){
     for(const key of ['dimensions','surfaceFootprintCm'])if(options[key]!=null&&(!Array.isArray(options[key])||options[key].length!==(key==='dimensions'?3:2)||options[key].some(n=>!Number.isFinite(n)||n<=0||n>100000)))throw new Error('模型尺寸数据无效。');
     if(options.rotationDeg!=null&&(!Array.isArray(options.rotationDeg)||options.rotationDeg.length!==3||options.rotationDeg.some(n=>!Number.isFinite(n)||Math.abs(n)>360000)))throw new Error('模型初始朝向无效。');
     if(path){
-     if(asset&&descriptor.role!==asset.role)throw new Error('内置模型类型不匹配。');
-     if(asset)options={...asset.options,...options};
-     else options.monitorVideo=catalog.options.monitorVideo;
-     const label=asset?'内置模型加载失败：'+asset.file:'资产库模型加载失败：'+catalog.name;
+     if(asset.file){
+      if(descriptor.role!==asset.role)throw new Error('内置模型类型不匹配。');
+      options={...asset.options,...options};
+     }else options.monitorVideo=asset.options.monitorVideo;
+     const label='资产库模型加载失败：'+(asset.name||asset.file);
      buffer=sharedSources.get(path)?.buffer||await fetchModelBuffer(path,label);
      if(repeatedPaths.has(path)&&!sharedSources.has(path))sharedSources.set(path,{buffer,template:undefined});
     }else{
-     buffer=modelLibrary.find(descriptor.modelName)?.buffer;
+     customIdentity=layoutModelIdentity(key,descriptor.modelName,descriptor.sourceFile);
+     const boundName=layoutModelBindings.get(customIdentity),custom=modelLibrary.find(boundName??descriptor.modelName);
+     const cached=custom?.sourceFile===descriptor.sourceFile?custom.buffer:undefined;
+     if(boundName)buffer=cached;
      if(!buffer){
-      const filename=descriptor.sourceFile.split('/').pop(),matching=list.filter(file=>file.name===filename||fileModelName(file.name)===descriptor.modelName);
-      if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+filename);
-      if(!matching[0])throw new Error('缺少模型「'+descriptor.modelName+'」。请重新点击“导入布局”，同时选择 JSON 和 '+filename+'。');
-      if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();
+      const names=uploadNames.get(key),expected=names[0];
+      // 原文件名优先。只有未提供对应原件时，才读取该资源专用的别名副本。
+      const selectedName=names.find(name=>uploads.has(name));
+      const matching=selectedName?uploads.get(selectedName):[];
+      if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+selectedName);
+      if(matching[0]){
+       if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();
+      }else if(cached)buffer=cached;
+      else throw new Error('缺少模型「'+(descriptor.modelName??descriptor.sourceFile)+'」。请重新点击“导入布局”，同时选择 JSON 和 '+expected+'。');
      }
     }
     $('loading-text').textContent='正在恢复 '+object.name+'…';
@@ -713,9 +745,9 @@ async function importLayout(files){
      if(canCloneModelScene(scene))shared.template=scene;
      else{shared.template=null;releaseModelResources([scene]);}
     }
-    prepared=await prepareBuffer(buffer,descriptor.sourceFile,descriptor.role,{...options,includeChair:true},descriptor.role==='item'?shared?.template:null);
-    if(!path)customBuffers.set(prepared.record.id,buffer);
-    prepared.record.layoutSource.modelName=descriptor.modelName;
+    prepared=await prepareBuffer(buffer,asset?.path??descriptor.sourceFile,descriptor.role,{...options,includeChair:true},descriptor.role==='item'?shared?.template:null);
+    if(!path)customBuffers.set(prepared.record,{buffer,identity:customIdentity});
+    prepared.record.layoutSource.modelName=asset?.previousPath?asset.name:descriptor.modelName;
     staged.push(prepared.record,...prepared.children);groups.set(key,prepared);
    }
    const r=part==='chair'?prepared.children.find(r=>r.furniture==='chair'):prepared.record;
@@ -730,9 +762,10 @@ async function importLayout(files){
   const importedTable=staged.find(r=>used.has(r.id)&&r.role==='table');
   for(const entry of state.drawers||[])if(!importedTable?.drawerSystems?.some(d=>d.id===entry.id))throw new Error('布局抽屉与模型不匹配。');
   if(state.doors?.length&&!importedTable?.doorSystem)throw new Error('布局柜门与模型不匹配。');
-  for(const r of staged){
-   const buffer=customBuffers.get(r.id);if(!buffer)continue;
-   const source=r.layoutSource;source.modelName=(await modelLibrary.register({name:source.modelName,sourceFile:source.sourceFile,buffer,options:source.options,role:source.role})).name;
+  for(const [record,{buffer,identity}] of customBuffers){
+   const source=record.layoutSource,name=source.modelName;
+   source.modelName=(await modelLibrary.register({name,sourceFile:source.sourceFile,buffer,options:source.options,role:source.role})).name;
+   layoutModelBindings.set(identity,source.modelName);
   }
   checkpoint();for(const r of staged)if(used.has(r.id))records.set(r.id,r);committed=true;
   restore({items,selectedId:items.find(r=>!records.get(r.id).locked)?.id,drawerOpenings:Object.fromEntries((state.drawers||[]).map(d=>[d.id,d.opening])),doorOpening:state.doors?.[0]?.opening??1});

@@ -4,6 +4,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.DESKVERSE_URL||'http://127.0.0.1:8000';
 const dist=new URL('../dist/',import.meta.url);
+const selectedIds=process.argv.slice(2);
 const html=await readFile(new URL('index.html',dist),'utf8');
 const importMap=html.match(/<script type="importmap">[\s\S]*?<\/script>/)?.[0];
 if(!importMap)throw new Error('找不到 DeskVerse 的 import map。');
@@ -13,11 +14,13 @@ try{
  const generatorPage=new URL('/preview-generator.html',base).href;
  await page.route(generatorPage,route=>route.fulfill({contentType:'text/html',body:`<!doctype html>${importMap}`}));
  await page.goto(generatorPage);
- const previews=await page.evaluate(async()=>{
+ const previews=await page.evaluate(async ids=>{
   const [{MODEL_ASSETS,MODEL_PREVIEW_WIDTH,MODEL_PREVIEW_HEIGHT},{createModelPreviewRenderer},{WebGLRenderer},{GLTFLoader},{DRACOLoader},{KTX2Loader},{MeshoptDecoder}]=await Promise.all([
    import('/model-catalog.js'),import('/model-preview.js'),import('three'),import('three/addons/loaders/GLTFLoader.js'),
    import('three/addons/loaders/DRACOLoader.js'),import('three/addons/loaders/KTX2Loader.js'),import('three/addons/libs/meshopt_decoder.module.js')
   ]);
+  const assets=ids.length?MODEL_ASSETS.filter(asset=>ids.includes(asset.id)):MODEL_ASSETS;
+  if(ids.some(id=>!assets.some(asset=>asset.id===id)))throw new Error('找不到指定的模型资产 ID。');
   const capabilities=new WebGLRenderer();
   const draco=new DRACOLoader().setDecoderPath('/vendor/three/addons/libs/draco/gltf/').setWorkerLimit(2);
   const ktx2=new KTX2Loader().setTranscoderPath('/vendor/three/addons/libs/basis/').detectSupport(capabilities);
@@ -26,7 +29,7 @@ try{
   const canvas=new OffscreenCanvas(MODEL_PREVIEW_WIDTH,MODEL_PREVIEW_HEIGHT),context=canvas.getContext('2d');
   const previews=[];
   try{
-   for(const asset of MODEL_ASSETS){
+   for(const asset of assets){
     try{
      const response=await fetch(asset.path);
      if(!response.ok)throw new Error(`模型请求失败（HTTP ${response.status}）`);
@@ -51,7 +54,7 @@ try{
    }
   }finally{renderer.dispose();ktx2.dispose();draco.dispose();}
   return previews;
- });
+ },selectedIds);
  await mkdir(new URL('assets/model-previews/',dist),{recursive:true});
  let total=0;
  for(const {path,base64} of previews){
