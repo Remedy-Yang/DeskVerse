@@ -3,6 +3,7 @@ import {MODEL_ASSETS,MODEL_PREVIEW_WIDTH,MODEL_PREVIEW_HEIGHT} from './model-cat
 export {MODEL_ASSETS} from './model-catalog.js';
 
 const partnerCategory='联想专区';
+const assetDragType='application/x-deskverse-asset';
 const $=id=>document.getElementById(id);
 const searchKey=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+]/gu,'').replaceAll('thinkversion','thinkvision');
 function node(tag,className,text){
@@ -10,7 +11,7 @@ function node(tag,className,text){
 }
 function button(className,text){const element=node('button',className,text);element.type='button';return element;}
 
-export function initModelLibrary({container,loader,onAdd,onError}){
+export function initModelLibrary({container,dropTargets,loader,onAdd,onError}){
  const cards=new Map(),groups=new Map(),assets=new Map(MODEL_ASSETS.map(asset=>[asset.name,asset])),imports=new Map();
  const search=$('model-library-search'),clear=$('model-library-search-clear'),filters=$('model-library-filters'),status=$('model-library-status'),reset=$('model-library-reset');
  const ui=new AbortController(),listener={signal:ui.signal};
@@ -137,11 +138,32 @@ export function initModelLibrary({container,loader,onAdd,onError}){
   $('model-library-count').textContent=String(assets.size);
   syncButtons();applyFilters();
  }
+ async function addAsset(asset){
+  if(!asset||disposed||busy||adding||asset.fixed)return;
+  adding=asset.id;syncButtons();
+  try{await onAdd(asset);}catch(error){if(!disposed)onError?.(error,asset,'add');}
+  finally{adding=null;if(!disposed){syncButtons();schedule();}}
+ }
+ for(const target of dropTargets){
+  target.addEventListener('dragover',event=>{
+   const transfer=event.dataTransfer;
+   if(busy||adding||!transfer?.types.includes(assetDragType))return;
+   event.preventDefault();transfer.dropEffect='copy';
+  },listener);
+  target.addEventListener('drop',event=>{
+   const transfer=event.dataTransfer;
+   if(!transfer?.types.includes(assetDragType))return;
+   event.preventDefault();
+   void addAsset(assets.get(transfer.getData(assetDragType)));
+  },listener);
+ }
  function addCard(asset){
   const group=groups.get(asset.category)||createGroup(asset.category);
   const element=node('article','model-library-card');element.dataset.assetId=asset.id;
+  element.draggable=!asset.fixed;
   const preview=node('div','model-library-preview'),image=node('img','model-library-image');
   image.width=MODEL_PREVIEW_WIDTH;image.height=MODEL_PREVIEW_HEIGHT;image.alt=`${asset.name}模型预览`;image.decoding='async';
+  image.draggable=false;
   if(asset.previewPath)image.fetchPriority='low';
   const loading=node('span','model-library-preview-status'),retry=button('model-library-retry','重试预览');
   retry.setAttribute('aria-label',`重新加载${asset.name}的预览`);preview.append(image,loading,retry);
@@ -155,11 +177,11 @@ export function initModelLibrary({container,loader,onAdd,onError}){
   const card={asset,group,searchIndex,element,preview,image,status:loading,retry,add,state:'idle',visible:false,retryCount:0};
   cards.set(element,card);group.cards.push(card);setPreview(card,'idle');
   retry.addEventListener('click',()=>{if(disposed||busy||adding)return;card.retryCount++;setPreview(card,'idle');schedule();},listener);
-  add.addEventListener('click',async()=>{
-   if(disposed||busy||adding||asset.fixed)return;
-   adding=asset.id;syncButtons();
-   try{await onAdd(asset);}catch(error){if(!disposed)onError?.(error,asset,'add');}
-   finally{adding=null;if(!disposed){syncButtons();schedule();}}
+  add.addEventListener('click',()=>void addAsset(asset),listener);
+  element.addEventListener('dragstart',event=>{
+   if(add.disabled||!event.dataTransfer){event.preventDefault();return;}
+   event.dataTransfer.effectAllowed='copy';
+   event.dataTransfer.setData(assetDragType,asset.name);
   },listener);
   element.addEventListener('click',event=>{if(!event.target.closest('button'))add.click();},listener);
   observer.observe(element);
