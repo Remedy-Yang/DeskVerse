@@ -3,7 +3,34 @@ export const MODEL_PREVIEW_WIDTH=320,MODEL_PREVIEW_HEIGHT=240;
 function model(id,name,category,directory,targetSize,categoryId='generic',rotationDeg){
  return {id,name,category,path:`/models/${directory}/base_basic_pbr.glb`,options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{})}};
 }
+function lenovo(id,name,productType,targetSize,rotationDeg){
+ const monitor=productType==='显示器';
+ return {
+  id:`lenovo-${id}`,name,category:'联想专区',productType,path:`/models/05-联想/${id}.glb`,
+  options:{name,targetSize,categoryId:monitor?'monitor':'generic',...(rotationDeg?{rotationDeg}:{})}
+ };
+}
 export const MODEL_ASSETS=[
+ lenovo('legion-pro-32ud-10','Legion Pro 32UD-10','显示器',71),
+ lenovo('legion-r27qe','Legion R27qe','显示器',61),
+ lenovo('l24i-4b','Lenovo L24i-4b','显示器',54),
+ lenovo('thinkvision-e27-40','ThinkVision E27-40','显示器',61),
+ lenovo('thinkvision-e27q-40','ThinkVision E27Q-40','显示器',61),
+ lenovo('thinkvision-m16','ThinkVision M16','显示器',36),
+ lenovo('thinkvision-m14t-gen2','ThinkVision M14t 第二代','显示器',32,[0,180,0]),
+ lenovo('thinkvision-p32pz-30','ThinkVision P32pz-30','显示器',71),
+ lenovo('thinkvision-p49w-30','ThinkVision P49w-30','显示器',119),
+ lenovo('thinkvision-s24-4e','ThinkVision S24-4e','显示器',54),
+ lenovo('thinkvision-t27qd-40','ThinkVision T27QD-40','显示器',61),
+ lenovo('thinkbook-14-g9-ipl','ThinkBook 14 G9 IPL','笔记本',32),
+ lenovo('thinkbook-14-plus-2026','ThinkBook 14+ 2026 酷睿 Ultra 5 AI','笔记本',32),
+ lenovo('thinkpad-e14-gen7-intel','ThinkPad E14 Gen 7 Intel','笔记本',32),
+ lenovo('y7000p-2026-1','拯救者 Y7000P 2026（版本 1）','笔记本',36),
+ lenovo('y7000p-2026-2','拯救者 Y7000P 2026（版本 2）','笔记本',36),
+ lenovo('y9000p-2026','拯救者 Y9000P 2026','笔记本',36),
+ lenovo('yoga-air-14-ultra-aura-2026','YOGA Air 14 Ultra Aura 2026','笔记本',32),
+ lenovo('yoga-pro-16-aura','YOGA Pro 16 Aura','笔记本',36),
+ lenovo('xiaoxin-air14','联想小新 Air 14','笔记本',32),
  model('keyboard-pbr','键盘','数码外设','02-数码外设/键盘',32,'keyboard',[-90,0,0]),
  {id:'monitor',name:'显示器',category:'数码外设',path:'/assets/monitor-real.glb',previewDirection:[-1,.6,-1.2],previewExposure:.65,options:{name:'显示器',targetSize:53.9,dimensions:[53.9,40.7,16.3],calibrated:false,categoryId:'monitor',icon:'monitor',monitorVideo:true}},
  model('headphones-pbr','耳机','数码外设','02-数码外设/耳机',22),

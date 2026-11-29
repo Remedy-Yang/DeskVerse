@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {MODEL_ASSETS} from '../dist/model-catalog.js';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
@@ -25,7 +26,7 @@ try {
  for(const card of await previews.all()){
   await card.scrollIntoViewIfNeeded();await page.waitForFunction(id=>['ready','error'].includes(document.querySelector(`[data-asset-id="${id}"]`)?.dataset.preview),await card.getAttribute('data-asset-id'),{timeout:15000});
  }
- assert.equal(await page.locator('[data-asset-id][data-preview="ready"]').count(),18);
+ assert.equal(await page.locator('[data-asset-id][data-preview="ready"]').count(),MODEL_ASSETS.length);
  const previewGLBs=counts().length-2;
  const warmStart=Date.now();await page.reload();await ready(3);const warmMs=Date.now()-warmStart;
  const defaultEditP95Ms=await dragSample();
