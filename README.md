@@ -55,7 +55,9 @@ DeskVerse Studio 是一款在浏览器中运行的三维桌搭工作台。导入
 | 屏幕媒体 | 两套方案分别保留会话内的媒体和进度。重新导入布局后，受支持的设备会播放内置演示，不恢复本地媒体。 |
 | 主题偏好与侧栏宽度 | 保存在当前浏览器中。 |
 
-通过顶部「导入布局」选择 JSON，内置模型会从仓库资产恢复。若页面提示缺少自定义模型，请在同一次文件选择中选中 JSON 和对应的原始 GLB；遇到同名模型时，按提示使用指定文件名的副本。导入只替换当前方案，文件里的 A/B 标记不会自动切换方案。缺少或损坏资源时保留原场景；不支持旧的 Base64 内嵌布局。
+通过顶部「导入布局」选择 JSON，内置模型会从仓库资产恢复。若页面提示缺少自定义模型，请在同一次文件选择中选中 JSON 和对应的原始 GLB；遇到同名模型时，按提示使用指定文件名的副本。缺少或损坏资源时保留原场景；不支持旧的 Base64 内嵌布局。
+
+导入 JSON 或内置预设只替换当前方案的场景，不按文件中的 A/B 标记切换。文件中保存的主题、灯光和视角会覆盖共享预览设置，因此另一方案的视图也会反映这些设置。撤销只恢复场景，不还原共享预览。
 
 ## 可选：Rodin 照片建模
 
@@ -66,7 +68,20 @@ DeskVerse Studio 是一款在浏览器中运行的三维桌搭工作台。导入
 
 1. **配置密钥。** 在「照片生成 GLB」→「配置自己的 Rodin API Key」粘贴密钥，点击「本次启用」。密钥仅保存在本机服务进程内存，重启后失效。长期使用可运行 `python3 scripts/configure-rodin.py`（Windows 用 `py`）写入被 Git 忽略的 `.env`，或设置 `RODIN_API_KEY` 后重启服务。`scripts/check-rodin.py` 可查询密钥状态和余额，不上传照片或创建任务。
 2. **提交照片。** 同一次任务选择同一物品的 1–5 张 PNG、JPG 或 WebP，单张不超过 20 MiB，合计不超过 40 MiB。模型就绪后可放入场景或下载原始 GLB。
-3. **找回任务。** 刷新后页面不会恢复任务列表，代理仍会在运行且密钥有效时推进已受理的任务。重新选中内容和顺序相同的照片，点击「查找本机任务」，无需上传到 Rodin 或付费。任务记录和下载的 GLB 保存在 `.deskverse/`。提交结果不明时，请先到 Rodin 控制台核对，页面不会自动重发。
+3. **找回任务。** 刷新后页面不会恢复任务列表。重新选中内容和顺序相同的照片，点击「查找本机任务」，无需上传到 Rodin 或付费。任务记录和下载的 GLB 保存在 `.deskverse/`。继续推进在途任务需运行本机代理并启用提交时使用的 Rodin 密钥；已下载的 GLB 不需要原密钥。提交结果不明时，请先到 Rodin 控制台核对，页面不会自动重发。
+
+<details>
+<summary>Rodin 本机接口</summary>
+
+先 `GET /api/generation/config` 读取 `csrf`；所有 POST 请求都需设置 `X-DeskVerse-Token: <csrf>` 和 `Content-Type: application/json`。
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/generation/config` | 接收 `{apiKey}` 以启用本次密钥，仅返回配置状态，不回传密钥。 |
+| `POST /api/generation/jobs` | 传入 `{id, name, images}`，`id` 为 UUID，`images` 为 Base64 字符串数组，不带 data URL 前缀。新建任务需传 `confirmed: true` 并配置可用密钥。仅查找本机任务时传 `reuseOnly: true`，无需 `confirmed`，无匹配返回 `404`。 |
+| `GET /api/generation/jobs/<id>` | 查询任务状态；`imageCount` 为照片数，已就绪时返回可用于下载 GLB 的 `modelUrl`。 |
+
+</details>
 
 ## 开发、验证与资源边界
 
@@ -77,7 +92,9 @@ node scripts/check-static.mjs
 npm run test:server
 ```
 
-Windows 若没有 `python3` 命令，后端测试使用 `py -B -m unittest discover -s tests -p 'test_*.py'`。浏览器验收脚本位于 `scripts/check-*-ui.mjs`，需要运行中的本机服务、Chrome 和单独安装在隔离环境中的 Playwright。按 [协作规则](AGENTS.md) 使用独立分支和 PR。
+Windows 若没有 `python3` 命令，后端测试使用 `py -B -m unittest discover -s tests -p 'test_*.py'`。按 [协作规则](AGENTS.md) 使用独立分支和 PR。
+
+浏览器验收脚本位于 `scripts/check-*-ui.mjs`。先启动本机服务，用 `DESKVERSE_URL` 指定实际地址（脚本默认端口有 8000 和 8002 两种）。脚本使用 Chrome；在隔离环境安装 Playwright，将 `PLAYWRIGHT_MODULE` 指向其模块入口。家具、抽屉和照片建模脚本还需 `pngjs`，可通过 `PNGJS_MODULE` 指定模块入口。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -121,7 +138,7 @@ window.addEventListener('deskverse:change', e => console.log(e.detail.workspace,
 - `setTransform` 校验规则：`position` / `rotation` 各项绝对值 `<= 100000`，`scale` 各项 `> 0` 且 `<= 100000`。合法输入固定返回 `{accepted: true, collision}`，发生重叠仍保留变换；传入不存在的 ID、固定资产、非法数值或在加载/二维拖动期间调用将抛出异常。
 - 修改 `position[1]` (Y) 且未显式传入 `grounded` 时自动解除贴面（`grounded = false`）；传入 `scale` 会清除 `calibrated` 与 `referenceSizeIndex`。
 - 加载或二维拖动未结束时，`importFiles` 直接返回而不执行，`setTransform` 不排队重试。
-- `deskverse:change` 在物品编辑、导入、删除、撤销 / 重做和切换方案时派发；`detail` 与 `getState()` 结构相同。导出的 JSON 另含模型来源和商品规格。纯视角变化不保证触发事件，读取镜头时请调用 `getState().view`。接口不提供独立的相机或导出修改方法。
+- `deskverse:change` 在物品编辑、导入、删除、撤销 / 重做和切换方案时派发；`detail` 与 `getState()` 结构相同。导出的 JSON 另有 `models` 来源索引和商品规格字段。纯视角变化不保证触发事件，读取镜头时请调用 `getState().view`。接口不提供独立的相机或导出修改方法。
 
 ### 坐标系统与顶层状态
 
@@ -163,12 +180,12 @@ window.addEventListener('deskverse:change', e => console.log(e.detail.workspace,
 | `placement` 字段 | 含义 |
 | --- | --- |
 | `method` | `'projected-convex-hull'`，物品占地采用保守 XZ 投影凸包 |
-| `surface` / `supports` | 桌面 / 抽屉支撑面，含 `kind`、`label`、`min`、`max`、`polygon`、`estimated`；`surface` 另有 `rings`、`shapeSource`，`supports` 另有 `id` |
+| `surface` / `supports` | 桌面 / 抽屉支撑面，含 `kind`、`label`、`min`、`max`、`polygon`、`estimated`；`surface` 另有 `shapeSource` 和可选的 `rings`，`supports` 另有 `id` |
 | `items` | 非桌体物品数组 `{id, name, polygon, minY, maxY, scope, selected}`，轮廓点为世界 `[x, z]` |
 | `selected` | 未选中时为 `null`；选中时含 `id`、`scope`、`supportKind`、`supportId` 及独立的 `boundary`、`size`、`conflict` |
 
 - `boundary` / `size` / `conflict` 均包含 `{state: 'ok'|'warning'|'na', label}`，`conflict` 另含 `ids` 列表。
-- **边界环与矩形余量区别**：真实桌板可能偏离整柜中心并包含弧形凹口或镂空。`placement.surface.min/max` 仅为外接范围，`polygon` 仅保留最大面积环；完整孔洞与分离区域保存在 `placement.surface.rings` 并按 **even-odd** 规则判定越界。`boundary.marginCm` 仅表示外接矩形/内腔余量，正值不证明处于凹形桌板内——最终结论必须读取 `boundary.state`。
+- **判断桌面边界**：存在非空 `placement.surface.rings` 时按 even-odd 规则处理所有环，以保留孔洞与分离区域；否则回退到 `polygon`，参考桌面和估算桌面只提供该轮廓。`min/max` 和 `boundary.marginCm` 只反映外接范围或内腔余量，不能代替最终的 `boundary.state`。
 - **`shapeSource` 与 `estimated`**：`shapeSource` 取值为 `'named-top-mesh'` / `'inferred-top-mesh'` / `'estimated-footprint'` / `'reference-footprint'`。`estimated: true` 表示存在几何估算或未校准的不确定性；模型轮廓真实不代表现实物理尺寸已确认。
 - **`scope` 与冲突边界**：`scope` 区分 `'desktop'`、`'drawer'`、`'floor'`、`'unknown'` 与 `'fixed'`。仅边界接触或垂直完全分离不计为 `conflict`；由于物品使用保守凸包，凹形或镂空物品可能误报重叠。`placement` 的二维占地与全场景三维 `collision`（`per-part-obb` + 移动路径扫掠）相互独立，互不阻塞编辑。
 
