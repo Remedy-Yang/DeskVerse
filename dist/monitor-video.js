@@ -116,10 +116,12 @@ function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, to
       vec2 mediaUV = (screenUV - 0.5) / mediaSize + 0.5;
       // 在裁剪和留黑边之前计算梯度，保证缩小时正确采样图片 mipmap。
       vec2 mediaDx = dFdx(mediaUV), mediaDy = dFdy(mediaUV);
-      // 曲面边缘从斜后方仍可能露出朝前的小面，限制在屏幕正面附近观察。
-      vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
-      float viewFacing = dot(normalize(screenViewNormal), viewToCamera) * screenDepth.z;
-      if (viewFacing < -0.4 || faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
+      // 仅曲面屏限制斜后方视角。平面屏以三角形朝向为准，允许俯视被倾斜或拉伸的面板。
+      if (screenDepth.w != 0.0) {
+        vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
+        if (dot(normalize(screenViewNormal), viewToCamera) * screenDepth.z < -0.4) discard;
+      }
+      if (faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
       if (any(lessThan(mediaUV, vec2(0.0))) || any(greaterThan(mediaUV, vec2(1.0)))) {
         diffuseColor.rgb = vec3(0.006, 0.007, 0.006);
       } else {
@@ -170,14 +172,15 @@ function waitForMedia(media, src, event, message, signal) {
 
 function releaseMedia(media) {
   if (!media) return;
-  media.texture?.dispose();
+  if (media.texture) {
+    media.texture.dispose();
+    // 材质的缓存 uniform 可能还引用已释放的纹理，解除它对图片或视频元素的引用。
+    media.texture.image = null;
+  }
   if (media.video) {
     media.video.pause();
     media.video.removeAttribute('src');
     media.video.load();
-  } else if (media.texture) {
-    // 材质的缓存 uniform 可能还引用已释放的纹理，解除它对解码图片的引用。
-    media.texture.image = null;
   }
   if (media.objectUrl) URL.revokeObjectURL(media.src);
 }

@@ -12,8 +12,8 @@ function lenovo(id,name,productType,targetSize,rotationDeg,monitorScreen){
 }
 export const MODEL_ASSETS=[
  // 屏幕矩形和深度阈值使用 GLB 原始坐标。facing 默认为 +Z，curve 是曲面边缘深度增量。
- lenovo('legion-pro-32ud-10','Legion Pro 32UD-10','显示器',71,null,{left:-.920,right:.912,bottom:.480,top:1.536,bottomDepth:.127,topDepth:-.012}),
- lenovo('legion-r27qe','Legion R27qe','显示器',61,null,{left:-.920,right:.920,bottom:.464,top:1.480,bottomDepth:.197,topDepth:.154}),
+ lenovo('legion-pro-32ud-10','Legion Pro 32UD-10','显示器',71,null,{left:-.920,right:.912,bottom:.480,top:1.536,bottomDepth:.084,topDepth:-.029}),
+ lenovo('legion-r27qe','Legion R27qe','显示器',61,null,{left:-.920,right:.920,bottom:.464,top:1.480,bottomDepth:.145,topDepth:.140}),
  lenovo('l24i-4b','Lenovo L24i-4b','显示器',54,null,{left:-.928,right:.928,bottom:.472,top:1.512,bottomDepth:.082,topDepth:-.269}),
  lenovo('thinkvision-e27-40','ThinkVision E27-40','显示器',61,null,{left:-.920,right:.928,bottom:.528,top:1.536,bottomDepth:.139,topDepth:-.062}),
  lenovo('thinkvision-e27q-40','ThinkVision E27Q-40','显示器',61,null,{left:-.928,right:.920,bottom:.512,top:1.504,bottomDepth:.139,topDepth:-.090}),
