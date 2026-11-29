@@ -1,375 +1,192 @@
-# DeskVerse Studio · 三维桌搭工作台
+# DeskVerse Studio
 
-在浏览器中导入 GLB，校准真实尺寸、移动 / 旋转 / 缩放物品，检查桌面摆放，操作柜门、抽屉和椅子，并导出 / 导入布局 JSON 或导出高清效果图。界面采用 Atelier 工作台风格，支持三套主题、二维俯视图和 A/B 独立方案。
+DeskVerse Studio 是一款在浏览器中运行的三维桌搭工作台。导入 GLB 模型，按厘米校准尺寸，在三维视口或二维平面图中摆放物品，对比 A/B 方案，再导出布局或高清效果图。
 
-**`dist/` 同时是前端源码和交付目录，不是可删除的构建缓存。项目没有 bundler，也不需要构建。** Three.js r180、模型解码器与简体中文 OCR 资源已放入仓库，不依赖 CDN；基础摆放和尺寸图 OCR 可在本机 HTTP 服务下离线使用。
-
-**场景不会自动保存。** 刷新会清空 A/B 物品、会话自定义资产库和撤销记录。请下载布局 JSON，并保留自定义模型原始 GLB；通过顶部「导入布局」恢复。
-
-## 黑客松提交材料
-
-- [项目说明文档](docs/项目说明文档.md)：队伍信息、原创与 AI 使用声明，以及三维桌搭 / Web Studio v1.4 两套并行参赛产品的功能。
-- [技术文档与第三方资源说明](docs/技术文档与第三方资源说明.md)：两套产品的架构、接口、部署与资产交接，以及软件许可、预览 CDN、Rodin、模型和图片来源。
-
-队名、队号、成员分工、原创声明和 AI 使用说明已填写；生成任务与账户资料仅作为可选佐证。网络尺寸图具体出处、图标来源及适用分发通知的补充事项见资源说明。
-
-并行产品代码独立维护于 [MRStudio 分支](https://github.com/Remedy-Yang/DeskVerse/tree/MRStudio)，属于同一队伍本次参赛成果；其网页 / 后端已纳入上述文档。头显交互依赖既有 Unity/PICO 工程，不能将该分支的资产服务误认为头显客户端本身。
+> [!IMPORTANT]
+> **场景不会自动保存。** 刷新或关闭页面会清空 A/B 方案、会话自定义资产库、屏幕媒体和撤销历史。布局 JSON **不内嵌模型文件**，自定义模型需保留原始 `.glb` 并在导入布局时与 JSON 一起选中。
 
 ## 快速启动
 
-需要 Python 3；本机代理只使用标准库，无需安装 Python 第三方依赖。浏览器推荐启用硬件加速的 Chrome 或 Edge。
+在仓库根目录运行以下命令。需要 **Python 3.9 或更新版本**，无需安装第三方 Python 包。建议使用开启硬件加速的 Chrome 或 Edge。
 
-Windows：双击 `启动_Windows.bat`，或在仓库根目录运行：
-
-```powershell
-py start.py
-```
-
-macOS / Linux：
-
-```bash
-python3 start.py
-```
-
-打开 <http://127.0.0.1:8000>。服务只监听 `127.0.0.1`；终端按 Ctrl+C 停止。端口被占用可使用 `--port 8002`，不自动打开浏览器可加 `--no-browser`，例如 Windows 下运行 `py start.py --port 8002 --no-browser`。
-
-- 不要直接双击 `dist/index.html`，ES 模块和解码器需要 HTTP。
-- 运行页面不需要 npm。`npm start` 等价于 `python3 start.py`；Windows 若只有 `py` 启动器，使用上面的 Windows 命令。
-- 普通静态 HTTP 服务也能托管 `dist/`，但不提供照片生成接口；照片生成需要 `start.py`。
-- 本文以当前仓库 `main` 为准；合并仓库不会自动更新此前的在线演示部署。
-
-## 默认场景与真实尺寸
-
-首次打开自动载入实木上床桌柜、独立椅子和显示器。桌柜交付文件为 `dist/assets/desk-real.glb`，来源是用户提供的 `agentic_0005_pack_glb_model_material_realwood_upper_bed_200x90.glb`；显示器使用 `dist/assets/monitor-real.glb`。
-
-| 项目 | 当前设置 |
+| 平台 | 启动方式 |
 | --- | --- |
-| 床框 / 固定主体标称尺寸 | 宽 X 200 × 深 Z 90 × 总高 Y 210 cm |
-| 桌板 | 离地 76 cm，约宽 X 134.5 × 深 Z 89.5 cm，工作面为世界 Y=0 |
-| 地面 | 世界 Y=-76；椅子默认贴地 |
-| 显示器 | 宽 X 53.9 × 高 Y 40.7 × 深 Z 16.3 cm，初始放在桌面有效区域 |
-| 首屏观察距离 | 560 cm；默认宿舍白天布光 |
+| Windows | 双击 [`启动_Windows.bat`](启动_Windows.bat)，或运行 `py start.py` |
+| macOS / Linux | 运行 `python3 start.py` |
 
-床框标称宽深不包含柜门展开、扶梯外伸或独立椅子的总占用范围，不能把整套模型的包围盒重新压成标称尺寸。文件原始最高点约为 249.3 cm，运行时校准到表中的总高，同时保留桌板高度和床框宽深；交付 GLB 的原始字节与嵌入纹理不改写。桌面轮廓、运动部件和世界包围盒以实际模型几何为准。
+启动后打开 <http://127.0.0.1:8000>，按 `Ctrl+C` 停止服务。端口被占用时可追加 `--port 8002`，不想自动打开浏览器时追加 `--no-browser`。
 
-椅子的命名部件会被提取成独立对象；无需额外导入。原 `deskmodels/` 素材已合并到 `models/`，按类别保留模型版本和商品尺寸图，详见「原始模型素材库」；这些素材不会自动载入。示例台灯和示例显示器可通过「载入示例模型」另行添加。
+> [!NOTE]
+> [`dist/`](dist/) 同时是前端源码和交付目录，无需构建或安装 npm 依赖。Three.js、模型解码器与简体中文 OCR 资源均随仓库交付，基础摆放与尺寸图识别可离线使用。请通过 HTTP 打开页面，不要双击 `dist/index.html`。
 
-默认场景和资产库中的实物显示器会静音循环播放演示视频。「屏幕媒体」控制栏可播放、暂停、静音或开启声音，并显示当前时间和总时长。点击或拖动进度条即可跳转，聚焦进度条后也可用方向键微调。可选择本地视频或照片，也可切回「默认壁纸」或「演示视频」。载入替换素材时仍可操作当前视频。新素材加载成功后会清除旧错误提示，加载失败则保留当前屏幕内容并提示原因。移动、旋转或校准设备尺寸时，音画会随屏幕继续播放。A/B 方案分别保存本次会话中的屏幕内容和播放进度，切到另一方案时会暂停原方案的设备。重新导入布局时会显示内置演示片。
+[`start.py`](start.py) 只在 `127.0.0.1` 提供服务，同一仓库目录只能运行一个实例。若另用静态 HTTP 服务部署前端，除 `dist/` 外还需将仓库的 `models/` 下的 GLB 映射到 `/models/`，否则资产库和桌搭预设无法完整加载。静态托管不提供照片建模接口；本机代理也不适合直接作为公网服务。
 
-联想专区的 11 款显示器、9 份笔记本模型，以及数码外设中的笔记本都支持「屏幕媒体」。切换到「默认壁纸」会恢复该模型 GLB 自带的屏幕画面。选择的本地视频和照片只在浏览器当前会话使用。
+## 使用工作台
 
-默认桌柜与显示器并发下载，先准备桌柜与椅子，再把显示器放到已识别的桌面。
+1. **选好起点。** 首次打开自动载入实木床桌柜、独立椅子和显示器。左栏可导入「官方默认桌搭」（20 个对象）或「联想默认桌搭」（16 个对象）；两者都只替换当前方案，并可撤销。
+2. **添加物品。** 左栏「模型资产库」有 43 张内置卡片，其中固定桌柜仅供查看。联想专区提供 11 款显示器、9 份笔记本模型和 5 款鼠标，支持搜索与筛选。也可拖入 `.glb` 或点击「导入本地 GLB」。更换桌柜使用「替换当前桌子 GLB」，导入失败不会移除旧桌。
+3. **校准尺寸并摆放。** 在右侧调整宽 X、高 Y、深 Z 和模型朝向。支持等比缩放、恢复导入尺寸、参考规格、手工录入多规格和商品尺寸图 OCR（PNG / JPG / WebP，最大 20 MiB）。参考值和 OCR 结果需核对实物。开启吸附后，平移、旋转与缩放步长分别为 1 cm、15° 和 0.05。
+4. **检查布局。** 在三维视口或右侧二维图编辑；二维图只改变 X/Z，保持高度。越界、尺寸和重叠分别提示，碰撞不会回退操作。已启用贴合的物品手动调高或调低时会解除贴合。
+5. **对比并导出。** 首次切到方案 B 时复制方案 A。之后两套方案独立保留物品、校准、家具与收纳状态、尺寸图和撤销历史；主题、灯光与相机视角为共享设置。通过顶部「导出布局」或「效果图」保存结果。
 
-## 基本工作流程
-
-1. 在资产页导入一个或多个 `.glb`，或将文件拖入页面；通过画布 / 资产列表选中物品。
-2. 在属性区输入宽 X、高 Y、深 Z，核对等比选项并确认尺寸。普通导入的自动缩放只是便于观察，不代表实物尺寸已校准。
-3. 用底部工具或数值输入摆放物品；右侧二维图可沿 XZ 拖动，保持高度 Y 和尺寸。
-4. 核对边界、尺寸和占地冲突提示；这些提示不阻止操作，也不是承重、法规或人体工学认证。
-5. 需要对照时切换 A/B 方案；在家具页操作柜门、抽屉、收纳和椅子。
-6. 选择光照、观察方向，并用右键平移调整构图，点击「效果图」导出 PNG。需要交接布局时，分别导出各方案 JSON，并同时交付原始 GLB。
-7. 更换桌子使用资产页「替换当前桌子 GLB」，不需要先删除固定桌柜。失败保留旧桌，成功后可撤销。
-
-### 操作速查
-
-| 操作 | 使用方法 |
+| 功能 | 使用方式 |
 | --- | --- |
-| 桌面拖动 | V，直接拖动模型，沿 XZ 移动 |
-| 三轴移动（默认） | G，拖动 X/Y/Z 箭头或输入坐标 |
-| 旋转 / 缩放 | R / S；属性区可输入角度或真实尺寸 |
-| 点击落点 | Q 或底部靶心按钮。选中物品后，悬停查看终点坐标，单击水平桌面 / 架面 / 抽屉底板放置 |
-| 环绕 / 平移 / 缩放相机 | 中键拖动 / 按住右键拖动（或 Shift＋中键拖动）/ 滚轮；触屏使用对应手势 |
-| 聚焦 / 初始视角 / 俯视 | F / H / T。双击物品可聚焦，「观察与坐姿」可恢复初始视角，右上「正交俯视」可切换俯视 |
-| 删除物品 | Delete / Backspace 或属性区删除；固定桌柜不可直接删除 |
-| 撤销 / 重做 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z，或底部按钮 |
-| 吸附 | 属性区主动开启；平移 1 cm、旋转 15°、缩放 0.05，直接拖动只吸附 X/Z |
-| 二维图 | 点击或 Enter / Space 选中；拖动移动，Esc 取消；一次拖动一次撤销 |
-| 专注 / 窄屏面板 | 顶部「专注」隐藏两侧面板；窄屏用顶部资产 / 属性图标切换互斥面板 |
-| 属性面板宽度 | 拖动右栏左边缘；聚焦边缘后可用方向键调整。手机端宽度随屏幕适配 |
+| 家具与收纳 | 在「家具」页操作柜门、四个抽屉和椅子。开抽屉自动开门，关门先收回抽屉。抽屉打开至少一半可收纳物品，物品随抽屉移动。右侧托盘内腔为估算尺寸。 |
+| 视角、主题与灯光 | 可切换三维自由视角、透视网格和可编辑的正交俯视。「观察与坐姿」提供距离、地板辅助网格与坐姿预览。另有三套界面主题和五种光照预设，可调亮度与冷暖。 |
+| 屏幕媒体 | 默认显示器、联想专区的显示器和笔记本及数码外设中的笔记本支持播放、暂停、声音和进度控制。可选本地视频或照片，也可恢复默认壁纸或静音循环的演示视频。 |
+| 效果图 | 导出 16:9 PNG（1080p、2K 或 4K）。默认使用当前视角，也可选正面、左前方、右前方或正交俯视。导出沿用场景光照，隐藏编辑辅助标记。 |
 
-输入框内的快捷键不会触发三维编辑。物品默认可自由调整 XYZ；开启贴合后，调整 Y 会自动解除贴合，避免高度被锁回桌面。固定桌柜保持 X=0、Z=0，工作面固定为 Y=0；替换桌子才会更换固定资产。
+## 快捷键与操作速查
 
-### 视角与主题
+| 操作 | 快捷键 / 方式 | 说明 |
+| --- | --- | --- |
+| 桌面拖动 / 三轴移动 | `V` / `G`（默认） | `V` 沿 XZ 平面直接拖动；`G` 使用 X/Y/Z 坐标轴手柄或数值输入 |
+| 点击落点 | `Q` 或底部靶心按钮 | 选中物品后，单击桌面、架面或抽屉底板放置；完成后回到移动模式 |
+| 旋转 / 缩放 | `R` / `S` | 拖动旋转圆环或缩放手柄，也可在右侧输入角度或尺寸 |
+| 相机环绕 / 平移 / 缩放 | 中键拖动 / 右键拖动（或 `Shift`+中键）/ 滚轮 | 坐姿模式下：左键左右拖动原地转头，右键拖动平移 |
+| 聚焦 / 初始视角 / 俯视 | `F`（或双击物品）/ `H` / `T` | `Esc` 可退出坐姿、取消选择或取消当前二维拖动 |
+| 删除 / 撤销 / 重做 | `Delete` 或 `Backspace` / `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` | 固定桌柜不可删除；在输入框中编辑不会触发场景快捷键 |
 
-- **三种视角**：「三维自由」和「透视网格」使用透视相机，后者只替换桌柜材质，其他物品正常着色；「正交俯视」使用真正的正交相机，可缩放、平移与编辑。切回后恢复原材质和阴影。
-- **地板辅助网格**：「观察与坐姿」中可独立开关地板刻度和桌面原点，适用于三种场景视角。效果图始终隐藏这些辅助标记。
-- **观察与坐姿**：画布右上展开 50–600 cm 控件；透视模式表示观察距离，俯视模式表示短边取景范围。坐姿以实体椅子对齐，按身高估算眼高，支持坐高和前后距离调整；这不是人体测量结果，也不会移动实体椅子。
-- **坐姿转头与平移**：坐姿下按住左键左右拖动，可在原地转头。退出坐姿会恢复进入前的三维环绕构图；双击物品可直接退出并聚焦该物品。三种场景视角和坐姿都支持右键拖动平移。
-- 底部不再提供独立「相机高度」按钮、数值框或滑杆；镜头构图使用右键平移，坐姿的身高、坐高与前后距离控件保留。
-- **三套主题**：暖调造物台、暗夜实验室、氰版工程图。主题偏好保存在本机 `localStorage`；存储不可用时仍可在当前页面切换。
+## 数据保存与布局恢复
 
-### 家具机构与收纳
-
-- 家具页选择左抽屉或右侧下 / 中 / 上层抽屉，再使用按钮、滑杆或单击真实部件开合。左抽屉沿 +Z、右抽屉沿 -X 平移，不缩放部件。
-- 抽屉打开至少一半后，可收纳选中物品或点击抽屉底板落点。内腔优先找空位；尺寸超出或重叠时仍允许放入并提醒，不修改物品尺寸。左抽屉模型内腔约宽 X 54.6 × 高 Y 7.4 × 深 Z 52.4 cm；右侧重建托盘按间隙估算，界面及导出标记 `estimated:true`，不冒充商家实测。
-- 收纳物品随所属抽屉移动；取回桌面回到 Y=0，手动移出内腔后解除跟随。柜门最大约 130°；关门先自动收回抽屉，拉抽屉时自动开门。运动面板在运行时按开口留缝，避免穿过隔板或床梁。
-- 「拉出椅子」设为相对原位沿 +Z 偏移 35 cm；位置滑杆支持 -30 至 +120 cm。独立椅子仍可自由拖动、输入坐标、旋转和缩放。家具操作及收纳支持撤销 / 重做，碰撞仅提醒。
-
-### 摆放检查、尺寸与 A/B 方案
-
-- 桌面使用模型可信水平顶面的边界环，保留弧形凹口、孔洞和分离区域；缺少可信顶面时明确标为估算范围。物品用保守 XZ 投影凸包，凹形或空腔可能误报重叠；部件 OBB 碰撞提醒独立保留，不是三角面精确物理。
-- 二维俯视图将桌面、抽屉内腔和物品轮廓一起纳入取景并居中，避免左侧裁切及左右留白失衡；拖动期间冻结投影，保持指针与物品同步。
-- 二维图位于右侧属性滚动区顶部。触屏可从二维图空白处滑动属性栏，也可直接拖动图中可移动的物品。
-- 边界、尺寸、冲突分别判断。未校准尺寸、未知架面和地面范围不会伪装成安全结论；仅边界接触或垂直完全分离不算占地冲突。越界、穿透、路径障碍或收纳超限都不回退用户变换。
-- 常见类别参考尺寸、自动扶正 / 翻转、手工尺寸以及商品尺寸图 OCR / 多规格分别保留。参考值属于估算；选择参考不会覆盖商家规格，OCR 候选仍须人工核对。
-- 点击「导入尺寸」可在当前模型朝向下恢复导入时的物理尺寸，操作可撤销。已是导入尺寸时会保留校准和撤销记录。固定桌柜不可修改尺寸。
-- B 首次切换时复制 A，之后物品、尺寸 / 校准、家具开合、收纳、规格图与最多 60 条撤销记录各自独立；加载或拖动时不能切换。主题、灯光和相机是共享预览设置，不随方案隔离。
-- 替换桌子仅作用于当前方案：先离线解析并准备几何 / 机构，再切换；保留独立椅子和其他物品，解除旧抽屉收纳，已贴面物品跟随新工作面 / 地面，自由物品 XYZ 与尺寸保留。重新载入内置桌柜会复用已有内置显示器和椅子，不重复添加。
-
-## 导出与数据保存
-
-| 导出 | 内容与边界 |
+| 数据类型 | 持久性说明 |
 | --- | --- |
-| 布局 JSON | 顶部「导出布局」或出图面板「另存布局 JSON」；仅包含模型名称、当前方案变换、家具开合 / 收纳、商品规格与预览设置，不含 GLB。A/B 需分别导出 |
-| 效果图 PNG | 16:9；1080p 为 1920×1080，2K 为 2560×1440，4K 为 3840×2160。只保存画面，不能恢复可编辑布局 |
+| 当前方案 | JSON 保存模型来源、变换、校准、朝向、家具开合、收纳、商品规格及预览设置。不保存撤销历史和尺寸图原图；A/B 需分别导出。 |
+| 屏幕媒体 | 两套方案分别保留会话内的媒体和进度。重新导入布局后，受支持的设备会播放内置演示，不恢复本地媒体。 |
+| 主题偏好与侧栏宽度 | 保存在当前浏览器中。 |
 
-点击顶部「导入布局」，选择之前导出的 JSON，即可恢复模型、位置 / 旋转 / 尺寸、校准、朝向、家具开合及收纳，并恢复主题、灯光和相机。导入替换**当前**方案，不根据文件中的 A/B 标记切换；另一方案不变，场景替换可撤销 / 重做。主题、灯光和相机仍是共享预览设置，不参与场景撤销。
+通过顶部「导入布局」选择 JSON，内置模型会从仓库资产恢复。若页面提示缺少自定义模型，请在同一次文件选择中选中 JSON 和对应的原始 GLB；遇到同名模型时，按提示使用指定文件名的副本。缺少或损坏资源时保留原场景；不支持旧的 Base64 内嵌布局。
 
-布局按记录的来源识别内置模型。自定义模型使用原文件名和会话名称，不会被同名内置模型替换。同一模型的多个实例分别保存变换。本地导入或照片生成模型自动加入本次会话「自定义模型」分类，可重复添加，重名自动加后缀。同一原文件名且内容完全相同的模型复用卡片。刷新后自定义库清空：导入时若缺少模型，会提示名称和所需 GLB。重新选择布局 JSON，并在同一次文件选择中同时选中对应原始 GLB 即可恢复。必须保留原始模型，仅凭文件名无法验证内容。缺少或损坏资源时不替换原场景。旧的内嵌 Base64 布局不再支持。单个 GLB 仍限 80 MiB。
+导入 JSON 或内置预设只替换当前方案的场景，不按文件中的 A/B 标记切换。文件中保存的主题、灯光和视角会覆盖共享预览设置，因此另一方案的视图也会反映这些设置。撤销只恢复场景，不还原共享预览。
 
-若多个自定义模型的原文件同名，刷新后恢复时请按页面提示，用指定文件名保存对应原始 GLB 的副本，再随 JSON 一起选择。布局会为不同来源分配不冲突的文件名。原文件名各不相同时可直接使用原件。
+## 可选：Rodin 照片建模
 
-恢复布局时，同一个内置模型 URL 在本次导入中只读取一次。普通静态模型的实例共享几何和贴图，各自保留变换和材质。
+新建「照片生成 GLB」任务需要联网、本机代理和可用的 Rodin API Key。基础摆放、尺寸图 OCR 和本机任务查找不需要密钥。
 
-JSON 不保存撤销历史和商品尺寸图原图；旧版 JSON 也不含商品多规格。建议保留原始 GLB 作为备份。
+> [!WARNING]
+> 新建任务会把选中的照片上传至 Rodin，并消耗账户额度。提交前请核对照片与计费确认，不要将 API Key 或任务订阅凭据加入 Git。
 
-每次打开「效果图」都默认**当前视角**，即使上次选过其他构图也会重置。它沿用当前相机及刚调整的 Y，只按输出比例扩展视野，不强制改成全景；仍可改选正面、左前、右前或正交俯视。预设按可见模型部件收紧 / 居中，不为整柜空角留白，也不把大地板纳入取景。
+1. **配置密钥。** 在「照片生成 GLB」→「配置自己的 Rodin API Key」粘贴密钥，点击「本次启用」。密钥仅保存在本机服务进程内存，重启后失效。长期使用可运行 `python3 scripts/configure-rodin.py`（Windows 用 `py`）写入被 Git 忽略的 `.env`，或设置 `RODIN_API_KEY` 后重启服务。`scripts/check-rodin.py` 可查询密钥状态和余额，不上传照片或创建任务。
+2. **提交照片。** 同一次任务选择同一物品的 1–5 张 PNG、JPG 或 WebP，单张不超过 20 MiB，合计不超过 40 MiB。模型就绪后可放入场景或下载原始 GLB。
+3. **找回任务。** 刷新后页面不会恢复任务列表。重新选中内容和顺序相同的照片，点击「查找本机任务」，无需上传到 Rodin 或付费。任务记录和下载的 GLB 保存在 `.deskverse/`。推进在途任务需启动本机代理：有密钥指纹的任务需要提交时使用的 Rodin 密钥，旧任务若无指纹则使用当前配置的密钥。已下载的 GLB 不需要原密钥。提交结果不明时，请先到 Rodin 控制台核对，页面不会自动重发。
 
-预览与 PNG 复用当前光照预设、亮度、冷暖、环境、曝光、地板和阴影，不另套导出灯光。地面已扩展到默认相机可见范围之外，保持木纹尺度。出图隐藏 UI、选框、手柄与落点，线框模式暂用原始材质，结束后恢复现场。导出不改变相机、模型、方案或历史；编码失败可重试，尺寸不支持时明确报错，不偷偷降分辨率。
+<details>
+<summary>Rodin 本机接口</summary>
 
-工作视口按场景变化绘制，显示器播放时随视频帧刷新。相机移动和视频播放复用已有阴影，移动物品、开合家具及切换投影材质时会更新阴影。高清出图保持选定的像素尺寸，完成后恢复工作视口。
+先 `GET /api/generation/config` 读取 `csrf`；所有 POST 请求都需设置 `X-DeskVerse-Token: <csrf>` 和 `Content-Type: application/json`。
 
-| 数据 | 保存位置 / 刷新后的行为 |
+| 接口 | 用途 |
 | --- | --- |
-| A/B 场景、撤销历史、规格和尺寸图 | 当前浏览器会话；刷新清空，不自动恢复；可手动导入 JSON 恢复已导出的方案（不含历史及尺寸图原图） |
-| 主题 | 本机 `localStorage`；浏览器禁用存储时可能不能保留 |
-| 照片生成任务列表、状态和类别 | 仅当前页面；刷新、关闭重开或另开标签页都从空列表开始。请在离开前下载结果 |
-| 下载的 JSON / PNG 和原始 GLB | 由用户自行保存；JSON 不含模型，交接自定义布局须同时保留对应原始 GLB |
+| `POST /api/generation/config` | 接收 `{apiKey}` 以启用本次密钥，仅返回配置状态，不回传密钥。 |
+| `POST /api/generation/jobs` | 传入 `{id, name, images}`。`id` 必须是小写、带连字符的标准 UUID 字符串；`images` 是不带 data URL 前缀的 Base64 字符串数组。新建任务需传 `confirmed: true` 并配置可用密钥。仅查找本机任务时传 `reuseOnly: true`，无需 `confirmed`，无匹配返回 `404`。 |
+| `GET /api/generation/jobs/<id>` | 查询任务状态；`imageCount` 为照片数，已就绪时返回可用于下载 GLB 的 `modelUrl`。 |
 
-## 可选：照片生成 GLB
+</details>
 
-新建照片生成任务需要联网的本机 `start.py` 代理、Rodin API Key 和账户额度。基础摆放、现有 GLB 和本地 OCR 不需要密钥。
-
-快捷配置：先启动 `py start.py`，打开「照片生成 GLB」→「配置自己的 Rodin API Key」，粘贴密钥并点击「本次启用」，无需重启。可用密钥只保存在本机服务进程内存，不写入浏览器或磁盘；新任务只在本机记录用于比对的密钥指纹。当前密钥有进行中的任务时不能更换。重启后临时密钥失效，使用其提交的新任务会暂停，直至重新启用原密钥。没有密钥指纹的旧任务仍按原规则使用当前配置。
-
-若 Rodin 明确拒绝当前密钥（HTTP 401），代理会暂停查询并允许在网页中重新启用密钥，无需重启。重新启用不会重新提交已有付费任务；旧配置迟到的 401 不会停用新配置、撤销已确认的下载进度或覆盖既有错误提示。
-
-同一个项目目录只允许启动一个本机代理，以免多个进程同时写入 `.deskverse/` 的任务记录；不同项目目录可用不同端口分别启动。
-
-需要长期配置时，Windows 下运行：
-
-```powershell
-py scripts/configure-rodin.py
-py start.py
-```
-
-macOS / Linux 将 `py` 换成 `python3`。配置脚本隐藏密钥输入，写入被 Git 忽略的 `.env`；也可使用优先级更高的 `RODIN_API_KEY` 环境变量。此类启动配置修改后需重启服务；网页的「本次启用」在当前进程内覆盖启动配置。不要把密钥嵌入前端源码、命令行参数或 Git；本机文件权限还应按操作系统策略管理。
-
-1. 选择同一物品的 1–5 张 PNG / JPG / WebP 照片，可分批追加、逐张移除；单张不超过 20 MiB，合计不超过 40 MiB。推荐补充正面、侧面、背面等不同视角，避免将不同物品混合生成。
-2. 核对名称 / 类别，确认全部所选照片的云端上传和积分消耗，再提交。每组照片共同生成一个模型，使用 Rodin Regular / PBR / GLB 与 `condition_mode=concat` 多视角模式，不自动启用额外付费选项。多图范围和模式见 [Rodin 官方说明](https://docs.hyper3d.ai/en/api-specification/rodin-gen1-1-5)。
-3. 当前页面的任务就绪后，照片弹窗关闭时会自动放入正在编辑的方案。「自动」类别和表单预览都按本次填写的名称推断，不使用旧任务名称。再次入场时使用最新的类别选择（包括在属性面板手动修改）；删除会取消此前发起的自动放置，迟到的任务回复不会放回模型。同一页面仍可手动「放入场景」或「下载 GLB」，不会因此再次扣费。刷新或关闭页面不会取消已发往 Rodin 的请求，但新页面不恢复任务或自动导入旧模型。
-4. 提交或本机查找响应超时后，当前页面只查询本次请求编号，不自动重发；付费结果不明时先到 Rodin 控制台核对。代理保留 `.deskverse/` 中的本机记录和 GLB，但网页不读取历史列表。无论是否配置密钥，选择内容及顺序相同的照片后都可点击「查找本机任务」，无需同意付费。已就绪的 GLB 可放入场景或下载；若只匹配到失败任务，会显示最近一次失败及其原因。查到的在途任务明确失败后，可保留原照片手动确认并重新生成；结果不明时不会解锁生成。查找不会将照片发送给 Rodin，也不会扣费或新建任务。
-5. 页面关闭后，只要本机代理与匹配的密钥仍可用，代理就会继续查询和下载已受理的任务。后台最多并发推进两个任务，单个慢下载不会占用全部推进能力。复用任务时，代理保存本次请求编号与实际任务的对应关系，以便提交响应丢失后继续查询。旧弹窗的请求可更新任务列表，但不会关闭新弹窗或改写其中的输入。
-
-   手动恢复布局中的照片模型同样保留删除与手动改类的结果。切换 A/B 方案只更新任务卡片的在场状态，待放置的模型继续按当前方案处理。
-6. 补充视角有助于还原遮挡部分，但生成结果不保证类别、朝向、真实尺寸或质量；导入后仍需核对朝向与实物尺寸。
-
-`py scripts/check-rodin.py`（其他平台用 `python3`）只读验证密钥和余额，不上传照片或创建任务。API Key 和任务订阅凭据不返回浏览器。本机代理只供本地使用，不是可直接公网部署的多用户服务；只有明确提交的照片会上传到 Rodin，普通 GLB 及尺寸图 OCR 在本机处理。
-
-本机接口：`POST /api/generation/config` 接收 `{apiKey}`，需使用 `GET /api/generation/config` 返回的 CSRF token；配置响应只含状态，不回传密钥。`POST /api/generation/jobs` 的照片字段为 `images: string[]`（原始图片的 base64，不含 data URL 前缀），不再接收旧 `image` 字段。传入 `reuseOnly: true` 时只查找本机任务，无需 `confirmed`，未匹配返回 `404`；新建任务仍需 `confirmed: true` 和可用密钥。任务响应含 `imageCount`；旧磁盘任务按单图显示。`modelUrl` 可直接导入或作为本地 GLB 附件下载。
-
-## 原始模型素材库
-
-左栏模型资产库提供 **43 张内置卡片（42 份可添加模型和 1 份固定桌柜）**，支持按型号搜索和按类别筛选。最上方的联想专区包含 **11 款显示器、9 份笔记本模型和 5 款鼠标**，可按设备类型筛选。Y7000P 2026 的两份模型均可单独添加。联想模型由提供的 OBJ 和贴图转换为内嵌材质的 GLB，初始尺寸为摆放参考，可在右栏调整。
-
-内置资产预览使用 `dist/assets/model-previews/` 中预渲染的 WebP，滚动时仅请求图片，点击添加才读取模型。自定义 GLB 仍在本机生成预览。更新内置模型后的缩略图可用运行中的本机服务、Chrome 和 Playwright 重新生成，命令为 `node scripts/generate-model-previews.mjs`。
-只需重新生成部分缩略图时，可在命令后追加资产 ID，例如 `node scripts/generate-model-previews.mjs lenovo-legion-r27qe`。
-
-| 路径（相对 `models/`） | 内容 |
-| --- | --- |
-| `01-家具/` | 固定桌柜、床垫、旧桌子的历史尺寸图 |
-| `02-数码外设/` | 键盘、鼠标、耳机、笔记本、相机、显示器支架、手柄、手机与历史显示器 |
-| `03-照明/` | 灯带、立灯 |
-| `04-生活摆件/` | 杯子、假书、小摆件、手办、冰红茶 |
-| `05-联想/` | 联想专区使用的 25 份 GLB。Y7000P 2026 的两个版本以独立卡片呈现 |
-
-使用与保留规则：
-
-- 运行模型直接放在分类目录下，以物品名或产品型号命名，旧布局记录的路径仍可导入。
-- 杯子、旧桌子、键盘和鼠标的参考尺寸图以 `-尺寸图.jpg` 标注，与模型放在同一分类下，尺寸仍需按实物核对。
-
-资产库交互：
-
-- 左栏默认宽度由 268 px 增至 320 px，拖动右边缘调整宽度；聚焦分隔条后用左右键微调，Home / End 调至上下限。宽度偏好仅存本机浏览器；手机保持自适应面板。
-- 导入本地模型统一使用左栏「导入本地 GLB」（支持多选与拖入）；顶部不再重复提供 GLB 导入按钮，「导入布局」仍保留。
-- 点击卡片的「添加」按钮即可放入独立实例，可重复添加，也可移动、删除、修改尺寸或撤销。A/B 方案各自保留摆放结果。
-- 左栏顶部并排提供「导入官方默认桌搭」和「导入联想默认桌搭」。官方桌搭恢复 20 个对象，联想桌搭恢复 16 个对象。两者都会恢复记录中的模型位置、家具开合、主题、灯光和视角。导入只替换当前 A/B 方案，场景替换可撤销。部署时需保留 `dist/assets/` 下的 `layout-default.json`、`layout-lenovo.json` 以及 `/models/` 素材路由。
-- 「手办」使用 `models/04-生活摆件/手办.glb`，默认参考最长边 20 cm，等比缩放且未实测校准。支持真实缩略图及重复添加。
-- 默认场景和资产库显示器使用 `dist/assets/monitor-real.glb`，与本机的 `显示器-PBR.glb` 内容一致。PBR、Shaded 源文件和贴图保存在 `models/02-数码外设/显示器/`。`models/02-数码外设/显示器-旧版.glb` 为历史备份。默认场景导出沿用 `monitor_demo.glb` 来源标识。默认有一台显示器，点击资产卡片可再添加。参考规格为 53.9 × 40.7 × 16.3 cm，仍需实物校准。
-- 默认仍自动载入原有桌柜、椅子与显示器。素材库中的固定桌柜卡片仅展示，不重复生成、也不因点击其他资产替换；替换桌柜仍通过「当前场景与固定资产」中的专用入口。旧版桌子不在资产库中展示，灯具默认放在桌面。
-- 「床垫」使用 `models/01-家具/床垫.glb`，默认参考尺寸为长 190 × 宽 80 × 厚 20 cm（XYZ：190 × 20 × 80），未实测校准。原模型为双人床比例，导入时转向并分轴调整为上铺单人床参考规格。点击添加后按当前桌柜 `Loft_bed_slat_` 床板节点的世界包围盒居中，底部贴合床板顶面。没有可识别上铺时提示恢复默认桌柜。默认场景不自动新增床垫，支持重复添加、移动、改尺寸和撤销重做。导出再导入布局会保留床上位置。摆放检查可能把上铺高度标为未知。
-- 除显示器和床垫采用分轴参考规格外，资产按物品设置**参考最长边（厘米）**，等比缩放而不拉伸网格。键盘采用尺寸图中的 32 cm，杯子默认参考 500 ml 的 27 cm；耳机 22 cm、笔记本 36 cm、手机 15.5 cm、鼠标 12 cm、手柄 16 cm、相机（含肩带）24 cm、显示器支架 45 cm、立灯按桌面灯参考 40 cm、灯带 50 cm。键盘修正源模型的竖置朝向。参考值不代表已匹配具体商品或实测校准，导入后 `calibrated` 仍为 `false`，可继续按实物修正。
-- 从资产库添加的灯具自动点亮：**灯带使用蓝色霓虹光**，12 个 LED 透镜自发光并带柔和光晕；**立灯使用暖白光**，仅灯芯与扩散罩发光，保留深色外壳和底座。每个实例附带 3 个有距离衰减的局部光源，可照亮附近桌面与物品；切换日夜预设不熄灭灯具，夜晚更易观察。
-- 灯光与光晕随模型移动、旋转、扶正和缩放；删除、撤销/重做、切换 A/B 方案同步生效，导出布局再导入也会恢复光效，高清效果图使用同一场景。光晕不改变模型尺寸、贴面高度、碰撞或拾取；原始 GLB 不改写。本功能是实时近似照明，不增加灯具阴影贴图或全屏泛光；局部光源照射范围与功率固定，多次添加会增加渲染开销。
-- 缩略图在默认场景启动后按可见区域串行生成，复用一个离屏渲染器；生成完释放临时模型几何、材质与纹理，只保留图片。预览失败可重试，不会阻止场景操作。
-- 使用 `py start.py` / `python3 start.py` 启动，新增只读 `/models/<分类路径>.glb` 路由；仅开放 `models/` 内的 GLB，不暴露 ZIP、尺寸图、目录列表或项目其他文件。单独只托管 `dist/` 的静态服务器不能访问该库，需同时配置对应 GLB 路由；基础摆放仍可用。
-- 保留单文件 **80 MiB** 检查，不再设置会话或场景 GLB 总量硬上限。资产库顶部实时显示**当前方案**引用的 GLB 文件总量：删除立即减少，撤销/重做、替换桌柜、导入布局及切换 A/B 后重新计算，不需要刷新；同一 GLB 拆出的桌柜与椅子只计一次，分别添加的独立实例分别计入。缩略图、其他方案与撤销历史不计入该显示值。它不是内存或显存实测值；撤销历史仍会保留对象，取消硬上限不代表浏览器可以无限加载。
-
-## 目录与开发
-
-| 路径 | 用途 |
-| --- | --- |
-| `dist/index.html`、`dist/app.js`、`dist/style.css`、`dist/feature.css` | 手写前端入口、交互与样式；HTML importmap 直接解析模块 |
-| `dist/core.js`、`dist/drawers.js`、`dist/collision.js`、`dist/placement.js` | 尺寸 / 状态、家具机构、部件碰撞与摆放计算 |
-| `dist/plan-view.js`、`dist/workspaces.js`、`dist/desk-view.js`、`dist/render-export.js` | 二维图、方案快照、线框和出图 |
-| `dist/assets/`、`dist/vendor/` | 必须随仓库交付的 GLB、Three.js / 解码器 / OCR 资源 |
-| `models/` | 默认资产库的分类 GLB、尺寸图、来源版本及 ZIP 归档；按需预览与添加，不把所有模型同时放入场景 |
-| `start.py`、`rodin_service.py` | 标准库本机 HTTP 服务及可选 Rodin 代理 |
-| `scripts/`、`tests/` | 依赖整理、验收工具与 Node / Python 测试 |
-
-开发测试使用 Node.js 与 npm，沿用 `package-lock.json`：
+## 开发、验证与资源边界
 
 ```bash
 npm ci
 npm test
 node scripts/check-static.mjs
+npm run test:server
 ```
 
-后端测试为 `npm run test:server`；Windows 若无 `python3` 命令，可运行 `py -B -m unittest discover -s tests -p 'test_*.py'`。只改文档不要求安装依赖或重跑无关测试。
+Windows 若没有 `python3` 命令，后端测试使用 `py -B -m unittest discover -s tests -p 'test_*.py'`。按 [协作规则](AGENTS.md) 使用独立分支和 PR。
 
-`npm run vendor`、`npm run vendor:ocr` 整理本地浏览器依赖；`node scripts/demo-assets.mjs` 只生成示例 GLB。不要手改 vendor、覆盖用户提供的真实模型，或把 `dist/` 整体忽略。代码 / 文档均通过独立分支和 PR 合入 `main`，协作规则见 [AGENTS.md](AGENTS.md)。
+浏览器验收脚本位于 `scripts/check-*-ui.mjs`。先启动本机服务，用 `DESKVERSE_URL` 指定实际地址（脚本默认端口有 8000 和 8002 两种）。脚本使用 Chrome；在隔离环境安装 Playwright，将 `PLAYWRIGHT_MODULE` 指向其模块入口。家具、抽屉和照片建模脚本还需 `pngjs`，可通过 `PNGJS_MODULE` 指定模块入口。
 
-## 资源与功能边界
+| 路径 | 内容 |
+| --- | --- |
+| `dist/` | 前端源码、默认场景、布局预设、缩略图和浏览器运行依赖 |
+| `models/` | 内置资产库的分类模型文件和参考尺寸图 |
+| `start.py`、`rodin_service.py` | 本机 HTTP 服务和可选的照片建模代理 |
+| `scripts/`、`tests/` | 依赖整理、资源工具和功能验证 |
 
-- 单个 GLB 上限 80 MiB，无累计总量硬限制。实际承载量取决于几何、解码后贴图、浏览器内存和显存。删除后的场景统计立即下降。最后一处 A/B 场景或撤销、重做引用淘汰后，模型图形资源、媒体和尺寸图才释放。会话资产库继续保留可重复添加的自定义 GLB 原始字节。
-- 支持嵌入几何 / 贴图的 glTF 2.0 GLB，已接入本地 Draco、Meshopt、KTX2；具体压缩资产仍需验收。不加载外部图片 / `.bin`，不播放 GLB 骨骼动画。
-- 普通物品导入最大边默认 32 cm，普通桌子默认 140 cm；照片物品按类别参考值初始化，未知类别用通用参考。所有自动参考都不代表真实尺寸已测量。
-- 检查是几何辅助，不模拟承重、精确接触动力学或人体工学；没有 PICO / VR 支持。主动开启的贴面 / 吸附仍会按其规则执行，与碰撞不拦截是两回事。
+单个 GLB 上限为 **80 MiB**，场景不设累计硬上限；左栏统计 GLB 文件体积，不代表实际内存或显存。支持内嵌几何和贴图的 glTF 2.0 GLB，不加载外部资源，不播放骨骼动画。摆放检查是几何辅助，不能作为承重、人体工学或安全认证。
 
-## 集成接口：`window.deskverse`
+随附的第三方许可：[Three.js](dist/vendor/three/LICENSE)、[Tesseract.js](dist/vendor/ocr/LICENSE.tesseract.js)、[Tesseract.js-core](dist/vendor/ocr/LICENSE.tesseract.js-core)、[简体中文识别数据](dist/vendor/ocr/LICENSE.tessdata_fast)。整理本地依赖用 `npm run vendor` 与 `npm run vendor:ocr`，不要手改 `dist/vendor/`。
 
-入口见 [dist/app.js](dist/app.js)，对象状态由同一组 Three.js 对象产生，没有第二套位置数据。以下示例在工作台和模型加载完成后执行：
+## 集成接口
+
+使用 `window.deskverse` 读取和编辑当前场景（实现见 [`dist/app.js`](dist/app.js)）。工作台和模型加载完成后，可执行以下示例：
 
 ```js
 const api = window.deskverse;
 const state = api.getState();
-const movable = state.objects.find(object => !object.locked);
-
+const movable = state.objects.find(obj => !obj.locked);
 if (movable) {
   api.select(movable.id);
-  const result = api.setTransform(movable.id, {
-    position: [20, 0, -30], // X/Y/Z，厘米
-    rotation: [0, 45, 0], // 度，Euler XYZ
-    grounded: false // 示例保持自由位置，不自动贴面
-  });
-  console.log(result.accepted, result.collision);
+  const res = api.setTransform(movable.id, { position: [20, 0, -30], rotation: [0, 45, 0], grounded: false });
+  console.log(res.accepted, res.collision);
 }
-
-window.addEventListener('deskverse:change', event => {
-  console.log(event.detail.workspace, event.detail.objects);
-});
+window.addEventListener('deskverse:change', e => console.log(e.detail.workspace, e.detail.objects));
 ```
+
+<details>
+<summary>完整契约：方法规则、坐标系统、placement 边界环与 collision 碰撞字段说明</summary>
 
 ### 方法与更新规则
 
-| 方法 | 契约 |
+| 方法 | 契约说明 |
 | --- | --- |
-| `getState()` | 当前方案与全局预览状态的副本；修改返回值不会移动场景 |
-| `select(id)` | 选择当前方案对象；`null` 取消选择 |
-| `setTransform(id, patch)` | 可传 `position` / `rotation` / `scale` 的三项有限数值数组，以及 `grounded` 布尔值；只作用于可移动对象 |
-| `importFiles(files, role='item')` | 异步导入 File 集合；`role='table'` 原子准备并替换当前方案桌子，不必先删除旧桌 |
+| `getState()` | 返回当前方案与全局预览状态的深拷贝；修改返回值不会影响场景 |
+| `select(id)` | 选中当前方案指定对象；传入 `null` 取消选择 |
+| `setTransform(id, patch)` | 可传 `position` / `rotation` / `scale`（三项有限数值数组）及 `grounded` 布尔值；仅作用于可移动对象 |
+| `importFiles(files, role='item')` | 异步导入 `File` 集合；`role='table'` 会离线原子准备并替换当前方案桌子（保留其他物品） |
 
-`setTransform` 对合法输入返回 `{accepted:true,collision}`，重叠也保留变换；不存在的 ID、固定资产、非法输入或加载 / 二维拖动期间按异常通道报错。位置 / 角度绝对值不超过 100000，缩放各项大于 0 且不超过 100000。修改 Y 且未显式指定 `grounded` 时会解除贴面；缩放会清除校准 / 参考尺寸标记。
+- `setTransform` 校验规则：`position` / `rotation` 各项绝对值 `<= 100000`，`scale` 各项 `> 0` 且 `<= 100000`。合法输入固定返回 `{accepted: true, collision}`，发生重叠仍保留变换；传入不存在的 ID、固定资产、非法数值或在加载/二维拖动期间调用将抛出异常。
+- 修改 `position[1]` (Y) 且未显式传入 `grounded` 时自动解除贴面（`grounded = false`）；传入 `scale` 会清除 `calibrated` 与 `referenceSizeIndex`。
+- 加载或二维拖动未结束时，`importFiles` 直接返回而不执行，`setTransform` 不排队重试。
+- `deskverse:change` 在物品编辑、导入、删除、撤销 / 重做和切换方案时派发；`detail` 与 `getState()` 结构相同。导出的 JSON 另有 `models` 来源索引和商品规格字段。纯视角变化不保证触发事件，读取镜头时请调用 `getState().view`。接口不提供独立的相机或导出修改方法。
 
-导入沿用逐文件提示与错误处理；失败保留原桌。加载或二维拖动未结束时，`importFiles` 不执行，`setTransform` 不排队重试。物品编辑、导入、删除、回放和方案切换通过 `deskverse:change` 发布与导出相同结构的状态；相机环绕 / 高度等纯视图变化不保证发出此事件，读取镜头时应主动调用 `getState().view`。没有新增公开的相机 / 出图修改方法。
+### 坐标系统与顶层状态
 
-### 坐标与顶层状态
+`schemaVersion: 1`，`units: 'cm'`；右手坐标系（Y 向上、X 左右、Z 前后），旋转单位 `degrees`、顺序 `XYZ`，根节点 `pivot` 约定为旋转前底部中心（`bottom-center-before-rotation`）。工作面 `Y = 0` 与桌柜总高（如 210 cm）不同；无桌子时的初始参考桌面为 `X ∈ [-70, 70]`、`Z ∈ [-37.5, 37.5]`，不可将其当作真实桌板轮廓。
 
-`schemaVersion:1`，`units:'cm'`；右手系、Y 向上，X 左右、Z 前后。向量统一为 `[X,Y,Z]`，旋转单位为度、顺序 `XYZ`，根节点 pivot 约定为旋转前底部中心。桌面高度与整柜最高点不同；初始参考桌面为 X∈[-70,70]、Z∈[-37.5,37.5]，不能将它当作真实桌板范围。
-
-| 字段 | 含义 |
+| 顶层字段 | 含义与取值 |
 | --- | --- |
-| `coordinateSystem` | 坐标轴、手性、旋转单位 / 顺序及 pivot 约定 |
-| `workspace` | `{id:'a'或'b',label}`，当前编辑 / 导出的方案 |
-| `appearance` | 全局主题 `theme`：`atelier` / `obsidian` / `blueprint` |
-| `view` | `{mode,cameraType,position,target,zoom}`；模式为 `perspective` / `top` / `wireframe`，线框仍为透视相机 |
-| `surface` | `{type,heightCm,tableId,referenceSizeCm}`；`model-work-surface` 或 `reference-plane`，参考尺寸不等于真实桌板轮廓 |
-| `lighting` | `preset` 为 `dorm-day` / `window-side` / `dorm-night` / `desk-lamp` / `studio`，`intensity` 为 0.5–1.5，`warmth` 为 -100–100 |
-| `objects` / `drawers` / `doors` | 当前方案对象、抽屉及柜门状态；无对应机构时数组为空 |
-| `placement` | 当前物品专属的二维边界、尺寸与占地判断 |
-| `collision` | 全场景 / 最近路径提醒；`enabled:true`、`mode:'warn'`、`method:'per-part-obb'`，兼容字段 `blocked:false` |
+| `coordinateSystem` | `{handedness:'right', up:'Y', horizontal:'X', depth:'Z', rotationUnit:'degrees', rotationOrder:'XYZ', pivot:'bottom-center-before-rotation'}` |
+| `workspace` | `{id: 'a'\|'b', label}`，当前编辑与导出的方案 |
+| `appearance` | `{theme}`，共享主题：`atelier` / `obsidian` / `blueprint` |
+| `view` | `{mode, cameraType, position, target, zoom}`；`mode` 为 `perspective` / `top` / `wireframe`（线框仍为 `PerspectiveCamera`） |
+| `surface` | `{type, heightCm, tableId, referenceSizeCm}`；`type` 为 `model-work-surface` 或 `reference-plane`，`referenceSizeCm`（`[140,75]`）不代表真实桌板轮廓 |
+| `lighting` | `{preset, intensity, warmth}`；`preset` 为 `dorm-day` / `window-side` / `dorm-night` / `desk-lamp` / `studio`，`intensity` 0.5–1.5，`warmth` -100–100 |
+| `objects` / `drawers` / `doors` | 当前方案的对象、抽屉及柜门状态数组（无对应机构时为空数组） |
+| `placement` | 当前方案的二维平面投影与选中物品专属检查（见下文） |
+| `collision` | 全场景 / 最近路径提醒；含 `enabled:true`、`mode:'warn'`、`method:'per-part-obb'`、`blocked:false`、`detected`、`kind`、`message`、`objectId`、`part` |
 
-### 对象、机构与摆放数据
+### `objects[]`、`drawers[]`、`doors[]` 与 `collision`
 
 | `objects[]` 字段 | 含义 |
 | --- | --- |
-| `id` / `name` / `sourceFile` | 会话 ID、显示名和来源标识；`sourceFile` 不保证与 `dist/assets/` 的交付文件同名，椅子可带 `#chair` 后缀 |
-| `role` | `item` 或 `table` |
-| `position` / `rotation` / `rotationOrder` | 根节点世界位置、度数旋转及 `XYZ`；位置不是世界包围盒中心 |
-| `scale` | 外层归一化根节点缩放，包含导入 / 校准比例；不包含烘焙进几何的预处理，不能统一当作原 GLB 米转厘米系数 |
-| `dimensionsCm` | 校准基准的旋转前局部 `[宽X,高Y,深Z]`，不随柜门 / 抽屉开合实时重算，不等于床框标称尺寸或底座占地 |
-| `worldBoundsCm` | 当前姿态的世界轴对齐包围盒，`min` / `max` 为 XYZ 数组 |
-| `grounded` / `surfaceY` | 是否贴合所属表面、所属表面高度或 `null`；表面可能是桌面、地面或抽屉 |
-| `calibrated` / `locked` / `demo` | 是否已校准、是否固定资产、是否示例 |
-| `storage` | `null` 或 `{drawerId}`；收纳后的坐标与包围盒仍为世界坐标 |
-| `modelOrientation` | 归一化前的朝向修正四元数 `[x,y,z,w]`，与用户旋转独立；没有修正包装时为 `null` |
-| `referenceSize` | `{category,index,estimated:true}` 或 `null`，不是实物校准结果 |
+| `id` / `name` / `sourceFile` | 会话 ID、显示名与来源标识；`sourceFile` 不保证与 `dist/assets/` 文件名一致，拆出的椅子带 `#chair` 后缀 |
+| `role` | `'item'` 或 `'table'` |
+| `position` / `rotation` / `rotationOrder` | 根节点世界坐标、度数旋转与 `'XYZ'`（`position` 不是世界包围盒中心） |
+| `scale` | 外层归一化根节点缩放，含导入/校准比例；不包含已烘焙进几何的预处理，不能统一视为原始 GLB 米转厘米系数 |
+| `dimensionsCm` | 校准基准旋转前局部 `[宽X, 高Y, 深Z]`，不随柜门/抽屉开合实时重算，不等于床框标称尺寸或底座占地 |
+| `worldBoundsCm` | 当前姿态世界轴对齐包围盒 `{min:[x,y,z], max:[x,y,z]}` |
+| `grounded` / `surfaceY` | 是否贴合支撑面、支撑面高度或 `null`（可能为桌面、地面或抽屉） |
+| `calibrated` / `locked` / `demo` | 是否已实物校准、是否固定资产、是否内置示例 |
+| `storage` | `null` 或 `{drawerId}`；收纳后坐标与 `worldBoundsCm` 仍以世界坐标系表示 |
+| `modelOrientation` | 归一化前的朝向修正四元数 `[x,y,z,w]`（与用户旋转独立）；无修正包装时为 `null` |
+| `referenceSize` | `{category, index, estimated: true}` 或 `null`，仅表示参考值而非实测校准 |
 
-`drawers[]` 包含 `id`、`name`、`opening`（0–1）、`travelCm`、世界内腔 `interiorCm:{min,max}` 与 XYZ 内腔 `dimensionsCm`。右抽屉另有 `direction:[-1,0,0]`、`estimated:true`；左抽屉沿 +Z。`doors[]` 包含 `id`、`opening`、`angleDegrees`。`collision` 的 `kind` 可为 `overlap` / `floor` / `capacity` / `path`，其余 `detected`、`message`、`objectId`、`part` 描述提醒，不是阻止变换的许可开关。
+- `drawers[]` 包含 `id`、`name`、`opening`（`0–1`）、`travelCm`、`interiorCm: {min, max}` 与 `dimensionsCm`；右抽屉另有 `direction: [-1, 0, 0]` 与 `estimated: true`，左抽屉沿 `+Z` 移动。`doors[]` 包含 `id`、`opening`、`angleDegrees`。
+- `collision` 的 `kind` 可为 `'overlap'` / `'floor'` / `'capacity'` / `'path'` / `null`；所有碰撞与收纳超限均为只读警告（`blocked: false`），不会回退或锁定用户变换。
+
+### `placement`（边界环 `rings` vs 碰撞警告与估算边界）
 
 | `placement` 字段 | 含义 |
 | --- | --- |
-| `method` | `projected-convex-hull`，物品占地采用保守投影凸包 |
-| `surface` / `supports` | 桌面 / 抽屉，含 `kind,label,min,max,polygon,estimated`；桌面另有 `rings`、`shapeSource`，抽屉另有 `id` |
-| `items` | 非桌体物品的 `{id,name,polygon,minY,maxY,scope,selected}`，轮廓点为世界 `[x,z]` |
-| `selected` | 未选中时为 `null`；否则含 `id,scope,supportKind,supportId` 及独立的 `boundary,size,conflict` |
+| `method` | `'projected-convex-hull'`，物品占地采用保守 XZ 投影凸包 |
+| `surface` / `supports` | 桌面 / 抽屉支撑面，含 `kind`、`label`、`min`、`max`、`polygon`、`estimated`；`surface` 另有 `shapeSource` 和可选的 `rings`，`supports` 另有 `id` |
+| `items` | 非桌体物品数组 `{id, name, polygon, minY, maxY, scope, selected}`，轮廓点为世界 `[x, z]` |
+| `selected` | 未选中时为 `null`；选中时含 `id`、`scope`、`supportKind`、`supportId` 及独立的 `boundary`、`size`、`conflict` |
 
-各检查含 `state:'ok'或'warning'或'na'` 和中文 `label`，冲突另给 `ids`。`boundary.marginCm` 只是外接矩形 / 内腔余量，正数不证明处于凹形桌板内；最终结论读 `boundary.state`。`scope` 区分桌面、抽屉、地面、未知高度和固定桌体；`placement` 不等于全场景 `collision`。
+- `boundary` / `size` / `conflict` 均包含 `{state: 'ok'|'warning'|'na', label}`，`conflict` 另含 `ids` 列表。
+- **判断桌面边界**：存在非空 `placement.surface.rings` 时按 even-odd 规则处理所有环，以保留孔洞与分离区域；否则回退到 `polygon`，参考桌面和估算桌面只提供该轮廓。`min/max` 和 `boundary.marginCm` 只反映外接范围或内腔余量，不能代替最终的 `boundary.state`。
+- **`shapeSource` 与 `estimated`**：`shapeSource` 取值为 `'named-top-mesh'` / `'inferred-top-mesh'` / `'estimated-footprint'` / `'reference-footprint'`。`estimated: true` 表示存在几何估算或未校准的不确定性；模型轮廓真实不代表现实物理尺寸已确认。
+- **`scope` 与冲突边界**：`scope` 区分 `'desktop'`、`'drawer'`、`'floor'`、`'unknown'` 与 `'fixed'`。仅边界接触或垂直完全分离不计为 `conflict`；由于物品使用保守凸包，凹形或镂空物品可能误报重叠。`placement` 的二维占地与全场景三维 `collision`（`per-part-obb` + 移动路径扫掠）相互独立，互不阻塞编辑。
 
-真实桌板可能偏离整柜中心。越界应使用 `placement.surface.rings` / `polygon`，不能用根节点位置、整柜尺寸或顶层 `surface.referenceSizeCm` 代替；`min/max` 仅为外接范围。`polygon` 保留最大面积环，完整孔洞 / 分离区域使用 `rings` 并按 even-odd 处理。
-
-`shapeSource` 为 `named-top-mesh` / `inferred-top-mesh` / `estimated-footprint` / `reference-footprint`。`estimated` 仍包含实物尺寸未校准的不确定性；模型轮廓真实不等于现实尺寸已确认。
-
-## 验证与已知限制
-
-实现与使用说明随当前仓库更新。以下保留早期功能交付及后续开发的验收记录，不是当前版本的测试总数，也不代表本次文档更新重新执行全部流程：
-
-- Node：73 项测试通过，覆盖核心尺寸 / 历史、真实 GLB、家具行程与铰链、碰撞 / 摆放、参考尺寸、A/B、线框与出图相机。
-- 静态检查：28 个 JS 模块、177 个 UI ID、GLB / 解码器 / OCR 资源通过。
-- 实木模型替换：实际 Chrome 验证家具、抽屉、二维交互、空间方案和高清导出五组流程；几何检查覆盖标称宽深 / 总高、四抽屉行程及 241 个柜门角度。
-- 最新相机 / 出图：验证每次打开默认当前视角、小数 / 非法高度、原生失焦后直接出图、环绕惯性、三种视角及坐姿、模型 / 相机其他轴 / 历史保持、三主题、320 / 390 px 控件，以及真实下载解码的当前视角 PNG 和 1080p / 2K / 4K 日夜 / A/B 图片。
-- Python：30 项本机代理测试通过，覆盖多图内容 / 顺序 / 大小边界、重复提交、恢复 / 下载重试、临时密钥与请求 / 下载地址防护。
-- 照片建模：实际 Chrome 验证多图追加 / 移除、超限保留选择、密钥启用 / 清空、付费确认、自动 / 手动导入及刷新恢复、桌面 / 390 px 布局和下载字节。另以真实本机 HTTP 代理验证双图 multipart、一次提交、自动导入及模型端点下载；仅 Rodin 上游被模拟，不代表真实生成质量。
-
-### 浏览器验收脚本
-
-先运行本机 HTTP 服务。脚本需要另外可用的 Playwright 与 Chrome，部分还需 pngjs，**不属于页面运行时依赖**；可用 `PLAYWRIGHT_MODULE` / `PNGJS_MODULE` 指向现有隔离环境中的库，`DESKVERSE_URL` 指定服务地址，不应全局安装工具。
-
-| 脚本（位于 `scripts/`） | 覆盖范围 |
-| --- | --- |
-| `check-render-export-ui.mjs` | 当前视角默认项、真实 PNG / JSON、布光、A/B、失败恢复、键盘和手机布局；无需 pngjs |
-| `check-render-scheduling-ui.mjs` | 暂停时停止绘制、相机和视频复用阴影、DPR 2 下的 4K 导出及视口恢复 |
-| `check-workbench-performance-ui.mjs` | 默认加载、内置资产预览、官方桌搭恢复与两组场景的位置编辑耗时 |
-| `check-model-library-ui.mjs` | 联想型号搜索、零结果时的键盘筛选、笔记本摆放与同名布局恢复 |
-| `check-resource-lifetime-ui.mjs` | 尺寸图随 A/B 和撤销历史保留，历史引用淘汰后释放尺寸图和场景模型 |
-| `check-furniture-ui.mjs` / `check-drawer-ui.mjs` | 门屉联动、椅子抽拉 / 拖动、收纳随动、碰撞仅提醒、回放、静止画面与窄屏 |
-| `check-plan-interactions-ui.mjs` | 凹形桌面、持续重绘 / CSS 缩放 / 手机拖动、取消 / 撤销、三视角和安全替换桌子 |
-| `check-spatial-ui.mjs` | 主题、物品专属检查、二维键盘操作、A/B 物品 / 家具 / 历史 / 规格图隔离、正交编辑和地板 |
-| `check-placement-ui.mjs` | 自由变换、照片扶正 / 类别参考、多规格与朝向回放；可用 `PHOTO_MODEL_PATH` 指定本机 GLB |
-| `check-photo-ui.mjs` | 多图选择与限制、临时 API Key、确认门槛、模拟生成任务、同页再次放入、刷新与重开无历史、GLB 下载字节及桌面 / 手机布局 |
-| `check-lighting-ui.mjs` | 五种布光、亮度、冷暖与导出状态 |
-
-脚本按类别生成 `.deskverse/qa/` 证据；开发机另保留 `.deskverse/qa/realwood/`、`.deskverse/qa/camera-controls/`。这些截图 / PNG / JSON 被 Git 忽略，克隆仓库不会自带，重新执行验收才会生成。
-
-生成接口及 OCR 文本在相关浏览器验收中使用隔离模拟，不触发付费生成；模拟通过不代表真实 Rodin 生成质量或 OCR 识别率。静止画面检查只覆盖当时 Chrome 环境，不保证所有显卡表现。真实使用需另行检查当前资产 / 设备 / 网络，不应把几何或参考尺寸提示当作精确物理与实物测量。
-
-### 手动验收建议
-
-1. 启动后确认新床柜、椅子、显示器与材质正常；桌板为 Y=0，床框标称尺寸和全套总高正确。
-2. 导入物品、核对尺寸、开关贴面并调整 Y；确认模型可自由移动且碰撞不回退。
-3. 在二维图跨过弧形凹口拖动，核对边界提示及一次撤销 / 取消；切换 A/B 验证独立性。
-4. 操作四抽屉、柜门和椅子，收纳 / 取回物品并撤销；替换桌子时测试失败保留和成功回放。
-5. 按住右键平移镜头，确认模型不变且镜头与观察点同步移动；打开效果图确认默认当前视角，改过构图后重新打开仍重置。
-6. 对照日夜光照与不同分辨率 PNG，确认没有编辑辅助；分别导出 A/B JSON，再导入恢复当前方案。自定义模型需另存原始 GLB，JSON 不包含模型。
-
-技术资料：[GLTFLoader](https://threejs.org/docs/pages/GLTFLoader.html)、[OrbitControls](https://threejs.org/docs/pages/OrbitControls.html)、[OrthographicCamera](https://threejs.org/docs/pages/OrthographicCamera.html)、[PointLight](https://threejs.org/docs/pages/PointLight.html)、[Three.js 截图说明](https://github.com/mrdoob/three.js/blob/dev/manual/pages/tips.html)。仓库使用固定的 Three.js r180；运行时以本地源码为准，不会从这些文档站点下载依赖。
+</details>
