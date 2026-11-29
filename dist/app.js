@@ -20,7 +20,7 @@ import {DeskWireframe} from './desk-view.js';
 import {RENDER_PRESETS,RENDER_SIZES,createRenderCamera,renderSceneCanvas} from './render-export.js';
 import {LAYOUT_ASSETS,legacyModel,layoutUploadNames,validateLayout} from './layout-import.js';
 import {initPanelResize} from './panel-resize.js';
-import {initModelLibrary,MODEL_ASSETS} from './model-library.js';
+import {initModelLibrary,MODEL_ASSETS,MODEL_ASSET_DRAG_TYPE} from './model-library.js';
 import {bindAssetLights} from './asset-lights.js';
 import {createMonitorVideo,bindMonitorVideoPanel} from './monitor-video.js';
 import {releaseModelResources} from './model-resources.js';
@@ -623,7 +623,12 @@ async function loadRealScene(){
 for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>setMode(button.dataset.mode);
 $('upload-zone').onclick=()=>$('file-input').click();$('import-table').onclick=()=>$('table-input').click();
 $('file-input').onchange=async e=>{await importFiles(e.target.files);e.target.value='';};$('table-input').onchange=async e=>{await importFiles(e.target.files,'table');e.target.value='';};
-let dragDepth=0;document.addEventListener('dragenter',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();dragDepth++;$('drop-overlay').hidden=false;}});document.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});document.addEventListener('dragleave',e=>{if(e.dataTransfer?.types.includes('Files')){dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('drop-overlay').hidden=true;}});document.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('drop-overlay').hidden=true;if(e.dataTransfer?.files.length)importFiles(e.dataTransfer.files);});
+let dragDepth=0;
+function isFileDrag(transfer){return transfer?.types.includes('Files')&&!transfer.types.includes(MODEL_ASSET_DRAG_TYPE);}
+document.addEventListener('dragenter',event=>{if(!isFileDrag(event.dataTransfer))return;event.preventDefault();dragDepth++;$('drop-overlay').hidden=false;});
+document.addEventListener('dragover',event=>{if(!isFileDrag(event.dataTransfer))return;event.preventDefault();event.dataTransfer.dropEffect='copy';});
+document.addEventListener('dragleave',event=>{if(!isFileDrag(event.dataTransfer))return;dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('drop-overlay').hidden=true;});
+document.addEventListener('drop',event=>{event.preventDefault();dragDepth=0;$('drop-overlay').hidden=true;if(isFileDrag(event.dataTransfer))importFiles(event.dataTransfer.files);});
 $('load-real').onclick=loadRealScene;$('load-demo').onclick=loadDemo;$('seat-view').onclick=()=>{if(seatViewActive){setSeatViewActive(false);return;}setSeatView();};$('seat-distance-range').oninput=e=>setSeatView(Number(e.target.value));for(const button of document.querySelectorAll('[data-seat-distance]'))button.onclick=()=>setSeatView(Number(button.dataset.seatDistance));$('chair-height-range').oninput=e=>{personHeight=THREE.MathUtils.clamp(Number($('person-height').value)||170,120,220);chairHeightRatio=(Number(e.target.value)-2)/personHeight;setSeatView(seatDistance);};$('person-height').onchange=()=>setSeatView(seatDistance);
 $('grid-toggle').onchange=event=>{floorGrid.visible=originMark.visible=event.target.checked;requestRender();};
 $('restore-view').onclick=home;

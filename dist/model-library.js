@@ -3,7 +3,7 @@ import {MODEL_ASSETS,MODEL_PREVIEW_WIDTH,MODEL_PREVIEW_HEIGHT} from './model-cat
 export {MODEL_ASSETS} from './model-catalog.js';
 
 const partnerCategory='联想专区';
-const assetDragType='application/x-deskverse-asset';
+export const MODEL_ASSET_DRAG_TYPE='application/x-deskverse-asset';
 const $=id=>document.getElementById(id);
 const searchKey=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}+]/gu,'').replaceAll('thinkversion','thinkvision');
 function node(tag,className,text){
@@ -147,12 +147,12 @@ export function initModelLibrary({container,dropTargets,loader,onAdd,onError}){
  for(const target of dropTargets){
   target.addEventListener('dragover',event=>{
    const transfer=event.dataTransfer;
-   if(!draggedAsset||busy||adding||!transfer?.types.includes(assetDragType))return;
+   if(!draggedAsset||busy||adding||!transfer?.types.includes(MODEL_ASSET_DRAG_TYPE))return;
    event.preventDefault();transfer.dropEffect='copy';
   },listener);
   target.addEventListener('drop',event=>{
    const transfer=event.dataTransfer;
-   if(!draggedAsset||transfer?.getData(assetDragType)!==draggedAsset.name)return;
+   if(!draggedAsset||transfer?.getData(MODEL_ASSET_DRAG_TYPE)!==draggedAsset.name)return;
    event.preventDefault();
    const asset=draggedAsset;draggedAsset=null;
    void addAsset(asset);
@@ -180,9 +180,12 @@ export function initModelLibrary({container,dropTargets,loader,onAdd,onError}){
   retry.addEventListener('click',()=>{if(disposed||busy||adding)return;card.retryCount++;setPreview(card,'idle');schedule();},listener);
   add.addEventListener('click',()=>void addAsset(asset),listener);
   element.addEventListener('dragstart',event=>{
-   if(add.disabled||!event.dataTransfer){event.preventDefault();return;}
-   event.dataTransfer.effectAllowed='copy';
-   event.dataTransfer.setData(assetDragType,asset.name);
+   const transfer=event.dataTransfer;
+   if(add.disabled||!transfer){event.preventDefault();return;}
+   // 清除浏览器预填的图片文件和链接，只传递库内模型引用。
+   transfer.items.clear();
+   transfer.effectAllowed='copy';
+   transfer.setData(MODEL_ASSET_DRAG_TYPE,asset.name);
    draggedAsset=asset;
   },listener);
   element.addEventListener('dragend',()=>{draggedAsset=null;},listener);
