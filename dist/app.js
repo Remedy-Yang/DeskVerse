@@ -18,7 +18,7 @@ import {LayoutSchemes} from './workspaces.js';
 import {createStudioFloor,fitDirectionalShadow} from './environment.js';
 import {DeskWireframe} from './desk-view.js';
 import {RENDER_PRESETS,RENDER_SIZES,createRenderCamera,renderSceneCanvas} from './render-export.js';
-import {LAYOUT_ASSETS,legacyModel,validateLayout} from './layout-import.js';
+import {LAYOUT_ASSETS,legacyModel,layoutUploadNames,validateLayout} from './layout-import.js';
 import {initPanelResize} from './panel-resize.js';
 import {initModelLibrary,MODEL_ASSETS} from './model-library.js';
 import {bindAssetLights} from './asset-lights.js';
@@ -673,18 +673,24 @@ async function importLayout(files){
  try{
   const state=validateLayout(JSON.parse(await jsonFiles[0].text())),items=[],used=new Set();
   if(state.lighting&&!Object.hasOwn(lightingPresets,state.lighting.preset))throw new Error('未知光照预设。');
-  const seenKeys=new Set(),seenPaths=new Set(),repeatedPaths=new Set(),customNamesBySource=new Map();
+  const seenKeys=new Set(),seenPaths=new Set(),repeatedPaths=new Set(),customModels=new Map(),uploads=new Map();
   for(const object of state.objects){
    const legacy=legacyModel(object),key=object.modelKey??legacy.key;
    if(seenKeys.has(key))continue;seenKeys.add(key);
-   const descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy,path=pathFor(assetFor(descriptor));
+   const descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy;
+   if(!descriptor||typeof descriptor.sourceFile!=='string'||!['table','item'].includes(descriptor.role)||descriptor.builtin&&!Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin))throw new Error('模型来源无效：'+object.name);
+   const path=pathFor(assetFor(descriptor));
    if(path){if(seenPaths.has(path))repeatedPaths.add(path);seenPaths.add(path);continue;}
-   const names=customNamesBySource.get(descriptor.sourceFile)||new Set();
-   names.add(descriptor.modelName);customNamesBySource.set(descriptor.sourceFile,names);
+   customModels.set(key,descriptor);
+  }
+  const uploadNames=layoutUploadNames(customModels);
+  for(const file of list){
+   if(!/\.glb$/i.test(file.name))continue;
+   const name=file.name.toLowerCase(),matches=uploads.get(name)||[];
+   matches.push(file);uploads.set(name,matches);
   }
   for(const object of state.objects){
    const legacy=legacyModel(object),descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy,key=object.modelKey??legacy.key;
-   if(!descriptor||typeof descriptor.sourceFile!=='string'||!['table','item'].includes(descriptor.role)||descriptor.builtin&&!Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin))throw new Error('模型来源无效：'+object.name);
    const part=object.modelPart??legacy.part;if(!['root','chair'].includes(part))throw new Error('模型部件无效。');
    let prepared=groups.get(key);
    if(!prepared){
@@ -711,16 +717,15 @@ async function importLayout(files){
      const cached=custom?.sourceFile===descriptor.sourceFile?custom.buffer:undefined;
      if(boundName)buffer=cached;
      if(!buffer){
-      const filename=descriptor.sourceFile.split('/').pop();
-      // 同名原文件可能指向不同网格，缺少会话记录时用布局中的唯一名称区分。
-      const sharedName=customNamesBySource.get(descriptor.sourceFile).size>1;
-      const matching=list.filter(file=>/\.glb$/i.test(file.name)&&(fileModelName(file.name)===descriptor.modelName||!sharedName&&file.name===filename));
-      const expected=sharedName?descriptor.modelName+'.glb':filename;
-      if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+expected);
+      const names=uploadNames.get(key),expected=names[0];
+      // 原文件名优先。只有未提供对应原件时，才读取该资源专用的别名副本。
+      const selectedName=names.find(name=>uploads.has(name.toLowerCase()));
+      const matching=selectedName?uploads.get(selectedName.toLowerCase()):[];
+      if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+selectedName);
       if(matching[0]){
        if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();
       }else if(cached)buffer=cached;
-      else throw new Error('缺少模型「'+(descriptor.modelName??filename)+'」。请重新点击“导入布局”，同时选择 JSON 和 '+expected+'。');
+      else throw new Error('缺少模型「'+(descriptor.modelName??descriptor.sourceFile)+'」。请重新点击“导入布局”，同时选择 JSON 和 '+expected+'。');
      }
     }
     $('loading-text').textContent='正在恢复 '+object.name+'…';

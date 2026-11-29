@@ -11,7 +11,7 @@ try{
   if(path.startsWith('/models/05-联想/'))lenovoRequests.push(path);
  });
  await page.route('**/api/generation/**',route=>route.fulfill({json:route.request().url().endsWith('/config')?{configured:false,csrf:'qa'}:{jobs:[]}}));
- await page.goto(process.env.DESKVERSE_URL||'http://127.0.0.1:8002');
+ await page.goto(process.env.DESKVERSE_URL||'http://127.0.0.1:8000');
  await page.waitForFunction(()=>window.deskverse?.getState().objects.length===3&&document.getElementById('loading').hidden);
  const sponsor=page.locator('#model-library .model-library-group').first();
  assert.equal(await sponsor.getByRole('heading',{level:3}).innerText(),'联想专区');
@@ -131,6 +131,41 @@ try{
   await page.locator('#undo').click();await page.locator('#undo').click();await importedCount(1);
  }
  assert.deepEqual(lenovoRequests.slice(1),mouseIds.map(id=>`/models/05-联想/${id}.glb`));
+ // 两个原文件名不同时，优先按原名恢复，目录重名产生的别名不能抢占另一份文件。
+ const referenceFile={...firstFile,name:'Legion R27qe.glb'};
+ const suffixedFile={...secondFile,name:'Legion R27qe (2).glb'};
+ const downloadLayout=async()=>{
+  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);
+  const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);
+  return {...layout,buffer:Buffer.concat(chunks)};
+ };
+ const currentModels=()=>page.evaluate(()=>window.deskverse.getState().objects.map(({sourceFile,dimensionsCm})=>({sourceFile,dimensionsCm})));
+ await localInput.setInputFiles(referenceFile);await importedCount(2);
+ await localInput.setInputFiles(suffixedFile);await importedCount(3);
+ const distinct=await downloadLayout(),distinctModels=await currentModels();
+ await page.reload();await importedCount(3);
+ await input.setInputFiles([distinct,suffixedFile]);
+ await page.getByRole('status').filter({hasText:'导入布局失败：缺少模型'}).waitFor({timeout:8000});
+ assert.ok((await currentModels()).every(model=>model.sourceFile!==referenceFile.name));
+ await input.setInputFiles([distinct,suffixedFile,referenceFile,secondFile]);
+ await page.waitForFunction(()=>window.deskverse.getState().objects.some(o=>o.sourceFile==='Legion R27qe (2).glb'),null,{timeout:8000});
+ assert.deepEqual(await currentModels(),distinctModels);
+
+ // 两个同名原件和一个带后缀的原件同时存在时，重命名副本必须避开带后缀的原件。
+ const firstSeat={...firstFile,name:'Seat.glb'},secondSeat={...secondFile,name:'Seat.glb'};
+ await localInput.setInputFiles(firstSeat);await importedCount(4);
+ await localInput.setInputFiles(secondSeat);await importedCount(5);
+ const reservedFile={...firstFile,name:'Seat (2).glb',buffer:await readFile('dist/assets/demo-table.glb')};
+ await localInput.setInputFiles(reservedFile);await importedCount(6);
+ const collision=await downloadLayout(),collisionModels=await currentModels();
+ await page.reload();await importedCount(3);
+ const originals=[referenceFile,suffixedFile,secondFile,firstSeat,reservedFile];
+ await input.setInputFiles([collision,...originals]);
+ await page.getByRole('status').filter({hasText:'缺少模型「Seat (2)」'}).waitFor({timeout:8000});
+ assert.equal((await currentModels()).length,3);
+ await input.setInputFiles([collision,...originals,{...secondSeat,name:'Seat (2) (3).glb'}]);
+ await importedCount(6);
+ assert.deepEqual(await currentModels(),collisionModels);
  assert.deepEqual(errors,[]);
- console.log('Model library UI passed: keyboard filters, model aliases, corrected laptop placement, custom layout restoration and all five Lenovo mouse models.');
+ console.log('Model library UI passed: keyboard filters, model aliases, Lenovo placement and layout recovery with colliding file names.');
 }finally{await browser.close();}

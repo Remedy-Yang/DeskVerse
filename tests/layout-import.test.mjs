@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateLayout,legacyModel} from '../dist/layout-import.js';
+import {validateLayout,legacyModel,layoutUploadNames} from '../dist/layout-import.js';
 
 const object=()=>({id:'lamp',name:'台灯',sourceFile:'lamp.glb',role:'item',position:[10,0,-8],rotation:[0,45,0],scale:[1,2,1],dimensionsCm:[10,20,10]});
 const layout=()=>({schemaVersion:1,units:'cm',objects:[object()]});
@@ -34,4 +34,19 @@ test('Named layouts require model names and reject embedded binaries',()=>{
  const state={...layout(),models:{lamp:{modelName:'台灯',sourceFile:'lamp.glb',role:'item'}}};validateLayout(state);
  assert.throws(()=>validateLayout({...state,models:{lamp:{sourceFile:'lamp.glb'}}}));
  assert.throws(()=>validateLayout({...state,models:{lamp:{modelName:'台灯',data:'AAAA'}}}));
+});
+
+test('Layout upload names reserve original filenames and share names only for the same resource',()=>{
+ const names=layoutUploadNames(new Map([
+  ['copy',{sourceFile:'Chair.glb',modelName:'Chair (2)'}],
+  ['reserved',{sourceFile:'chair (2).GLB',modelName:'Chair (2) (2)'}],
+  ['original',{sourceFile:'Chair.glb',modelName:'Chair'}],
+  ['instance',{sourceFile:'Chair.glb',modelName:'Chair (2)'}]
+ ]));
+ assert.deepEqual([...names], [
+  ['copy',['Chair (2) (3).glb']],
+  ['reserved',['chair (2).GLB','Chair (2) (2).glb']],
+  ['original',['Chair.glb']],
+  ['instance',['Chair (2) (3).glb']]
+ ]);
 });

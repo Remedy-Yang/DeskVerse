@@ -10,6 +10,41 @@ export function legacyModel(object){
  const builtin=source==='desk-real.glb'||source==='agentic_0005_pack_glb_model_material_realwood_upper_bed_200x90.glb'?'desk':source==='monitor_demo.glb'?'monitor':object.demo&&source==='demo-lamp.glb'?'demo-lamp':object.demo&&source==='demo-monitor.glb'?'demo-monitor':null;
  return {key:builtin||source,sourceFile:source,builtin,role:chair?'table':object.role,part:chair?'chair':'root',options:LAYOUT_ASSETS[builtin]?.options||{}};
 }
+// 先保留所有原文件名，再分配别名。同一资源的多个实例共用一份文件。
+export function layoutUploadNames(models){
+ const resources=new Map(),originals=new Map(),byKey=new Map();
+ for(const [key,{sourceFile,modelName}] of models){
+  const identity=JSON.stringify([sourceFile,modelName]);
+  let resource=resources.get(identity);
+  if(!resource){
+   const original=sourceFile.split(/[\\/]/).at(-1),alias=modelName?modelName+'.glb':original;
+   resource={original,alias,names:[]};resources.set(identity,resource);
+   const filename=original.toLowerCase(),owners=originals.get(filename)||[];
+   owners.push(resource);originals.set(filename,owners);
+  }
+  byKey.set(key,resource.names);
+ }
+ const reserved=new Set(originals.keys());
+ for(const [filename,owners] of originals){
+  const preferred=owners.length===1?owners:owners.filter(resource=>resource.alias.toLowerCase()===filename);
+  if(preferred.length===1)preferred[0].names.push(preferred[0].original);
+ }
+ const collisions=[];
+ for(const {alias,names} of resources.values()){
+  const filename=alias.toLowerCase();
+  if(names[0]?.toLowerCase()===filename)continue;
+  if(reserved.has(filename)){collisions.push({alias,names});continue;}
+  reserved.add(filename);names.push(alias);
+ }
+ for(const {alias,names} of collisions){
+  const stem=alias.replace(/\.glb$/i,'');
+  let suffix=2,filename;
+  do{filename=`${stem} (${suffix++}).glb`;}while(reserved.has(filename.toLowerCase()));
+  reserved.add(filename.toLowerCase());names.push(filename);
+ }
+ return byKey;
+}
+
 const vector=(value,length=3)=>Array.isArray(value)&&value.length===length&&value.every(n=>Number.isFinite(n)&&Math.abs(n)<=100000);
 const positive=value=>vector(value)&&value.every(n=>n>0);
 export function validateLayout(state){
