@@ -1,42 +1,40 @@
+const STORAGE_KEY = 'deskverse.assets-width';
+const MIN_WIDTH = 280;
 const MAX_WIDTH = 480;
+const DEFAULT_WIDTH = 320;
 
-export function initPanelResize({ panel, handle, side, minWidth, defaultWidth, direction = 1 }) {
+export function initPanelResize({ panel, handle }) {
   const root = document.documentElement;
-  const widthProperty = `--${side}-width`;
-  const storageKey = `deskverse.${side}-width`;
-  let preferredWidth = defaultWidth;
-  let width = defaultWidth;
+  let preferredWidth = DEFAULT_WIDTH;
+  let width = DEFAULT_WIDTH;
   let pointerId = null;
   let startX = 0;
   let startWidth = 0;
 
   try {
-    const saved = Number(localStorage.getItem(storageKey));
-    if (saved >= minWidth && saved <= MAX_WIDTH) preferredWidth = saved;
+    const saved = Number(localStorage.getItem(STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= MIN_WIDTH && saved <= MAX_WIDTH) preferredWidth = saved;
   } catch {
     // 禁用本地存储时仍可在本次会话调整。
   }
 
   function maximumWidth() {
-    // 两栏同时展开时，为画布操作和视角控制保留中间空间。
-    const reserve = root.clientWidth > 1100 ? 300 : 32;
-    return Math.max(minWidth, Math.min(MAX_WIDTH, Math.floor((root.clientWidth - reserve) / 2)));
+    return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor((root.clientWidth - 32) / 2)));
   }
 
   function applyWidth(value) {
-    const maxWidth = maximumWidth();
-    width = Math.round(Math.max(minWidth, Math.min(maxWidth, value)));
-    root.style.setProperty(widthProperty, `${width}px`);
-    handle.setAttribute('aria-valuemin', String(minWidth));
-    handle.setAttribute('aria-valuemax', String(maxWidth));
+    width = Math.round(Math.max(MIN_WIDTH, Math.min(maximumWidth(), value)));
+    root.style.setProperty('--assets-width', `${width}px`);
+    handle.setAttribute('aria-valuemin', String(MIN_WIDTH));
+    handle.setAttribute('aria-valuemax', String(maximumWidth()));
     handle.setAttribute('aria-valuenow', String(width));
-    handle.setAttribute('aria-valuetext', `${width} 像素`);
+    handle.setAttribute('aria-valuetext', `资产面板宽度 ${width} 像素`);
   }
 
   function rememberWidth() {
     preferredWidth = width;
     try {
-      localStorage.setItem(storageKey, String(width));
+      localStorage.setItem(STORAGE_KEY, String(width));
     } catch {
       // 存储不可用不影响拖拽和键盘操作。
     }
@@ -50,8 +48,7 @@ export function initPanelResize({ panel, handle, side, minWidth, defaultWidth, d
     if (pointerId === null) return;
     const capturedPointer = pointerId;
     pointerId = null;
-    document.body.classList.remove('is-resizing-panel');
-    handle.classList.remove('is-resizing');
+    document.body.classList.remove('is-resizing-assets');
     if (handle.hasPointerCapture(capturedPointer)) handle.releasePointerCapture(capturedPointer);
     rememberWidth();
   }
@@ -65,8 +62,7 @@ export function initPanelResize({ panel, handle, side, minWidth, defaultWidth, d
     startWidth = panel.getBoundingClientRect().width;
     handle.setPointerCapture(pointerId);
     handle.focus({ preventScroll: true });
-    document.body.classList.add('is-resizing-panel');
-    handle.classList.add('is-resizing');
+    document.body.classList.add('is-resizing-assets');
   }
 
   function onPointerMove(event) {
@@ -77,7 +73,7 @@ export function initPanelResize({ panel, handle, side, minWidth, defaultWidth, d
     }
     event.preventDefault();
     event.stopPropagation();
-    applyWidth(startWidth + (event.clientX - startX) * direction);
+    applyWidth(startWidth + event.clientX - startX);
   }
 
   function onPointerEnd(event) {
@@ -90,9 +86,9 @@ export function initPanelResize({ panel, handle, side, minWidth, defaultWidth, d
     if (event.target !== handle || !isAvailable() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     let nextWidth;
     switch (event.key) {
-      case 'ArrowLeft': nextWidth = width - 10 * direction; break;
-      case 'ArrowRight': nextWidth = width + 10 * direction; break;
-      case 'Home': nextWidth = minWidth; break;
+      case 'ArrowLeft': nextWidth = width - 10; break;
+      case 'ArrowRight': nextWidth = width + 10; break;
+      case 'Home': nextWidth = MIN_WIDTH; break;
       case 'End': nextWidth = maximumWidth(); break;
       default: return;
     }
@@ -107,6 +103,9 @@ export function initPanelResize({ panel, handle, side, minWidth, defaultWidth, d
     applyWidth(preferredWidth);
   }
 
+  handle.classList.add('assets-resizer');
+  handle.setAttribute('aria-label', '调整资产面板宽度');
+  handle.setAttribute('title', '拖动调整宽度；方向键微调，Home 最窄，End 最宽');
   handle.addEventListener('pointerdown', onPointerDown);
   handle.addEventListener('pointermove', onPointerMove);
   handle.addEventListener('pointerup', onPointerEnd);
@@ -116,7 +115,6 @@ export function initPanelResize({ panel, handle, side, minWidth, defaultWidth, d
   window.addEventListener('resize', onResize);
   window.addEventListener('blur', finishDrag);
   applyWidth(preferredWidth);
-  handle.hidden = false;
 
   return function dispose() {
     finishDrag();
