@@ -96,6 +96,13 @@ try{
  await input.setInputFiles([saved,original,firstFile,{...secondFile,name:'Chair (2).glb'}]);
  await page.waitForFunction(()=>window.deskverse.getState().objects.filter(o=>o.sourceFile==='Chair.glb').length===2,null,{timeout:8000});
  assert.deepEqual(await page.evaluate(()=>window.deskverse.getState().objects.map(o=>o.dimensionsCm)),expected);
+ // 不同会话导出的布局可能使用相同文件名和模型名，显式文件优先于未绑定的会话模型。
+ const separate=JSON.parse(saved.buffer),[firstChair,secondChair]=separate.objects.filter(o=>o.sourceFile==='Chair.glb');
+ separate.models={otherChair:{...separate.models[secondChair.modelKey],modelName:separate.models[firstChair.modelKey].modelName}};
+ separate.objects=[{...secondChair,modelKey:'otherChair'}];
+ await input.setInputFiles([{...layout,buffer:Buffer.from(JSON.stringify(separate))},secondFile]);
+ await importedCount(1);
+ assert.deepEqual(await page.evaluate(()=>window.deskverse.getState().objects[0].dimensionsCm),expected[2]);
  assert.deepEqual(lenovoRequests,[laptopPath]);
  assert.deepEqual(errors,[]);
  console.log('Model library UI passed: keyboard focus with zero results, model aliases, corrected laptop placement and same-name custom layout restoration.');

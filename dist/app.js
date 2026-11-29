@@ -589,19 +589,24 @@ $('turn-left').onclick=()=>mutate(r=>r.root.rotation.y-=Math.PI/4);$('turn-right
 $('center-object').onclick=()=>mutate(r=>{r.root.position.x=0;r.root.position.z=0;});
 function removeSelected(){if(!item()||busy||planDrag)return;const r=item();if(r.locked){toast('桌子是固定资产；请在资产页使用“替换当前桌子 GLB”。');return;}transform.detach();scene.remove(r.root);activeIds=activeIds.filter(id=>id!==r.id);surfaceUpdate();refreshCollision();select(activeIds.at(-1));checkpoint();emit();toast('已删除 '+r.name+'，可撤销恢复。');}
 $('delete-object').onclick=removeSelected;$('undo').onclick=()=>{if(!busy&&!planDrag)restore(history.undo());};$('redo').onclick=()=>{if(!busy&&!planDrag)restore(history.redo());};
+// 同一会话中按布局模型标识记住已确认的自定义资源。
+const layoutModelBindings=new Map();
+const layoutModelIdentity=(key,name,sourceFile)=>JSON.stringify([key,name,sourceFile]);
 function exportLayout(){
  const state=exportState(),models={};
  for(const object of state.objects){
   const r=records.get(object.id),source=r.layoutSource;object.modelKey=source.key;object.modelPart=r.furniture==='chair'?'chair':'root';
   object.sizeVariants=structuredClone(r.sizeVariants);object.activeSizeVariantId=r.activeSizeVariantId;
   const modelName=source.modelName||({desk:'固定桌柜',monitor:'显示器','demo-lamp':'示例台灯','demo-monitor':'示例显示器'}[source.builtin])||MODEL_ASSETS.find(asset=>asset.path===source.sourceFile)?.name||fileModelName(source.sourceFile);
-  if(!Object.hasOwn(models,source.key))models[source.key]={modelName,sourceFile:source.sourceFile,role:source.role,builtin:source.builtin,options:source.options};
+  if(!Object.hasOwn(models,source.key)){
+   models[source.key]={modelName,sourceFile:source.sourceFile,role:source.role,builtin:source.builtin,options:source.options};
+   const custom=modelLibrary.find(modelName);
+   if(custom?.buffer&&custom.sourceFile===source.sourceFile)layoutModelBindings.set(layoutModelIdentity(source.key,modelName,source.sourceFile),modelName);
+  }
  }
  const blob=new Blob([JSON.stringify({...state,layoutFormat:'named-models',models,note:'仅保存布局和模型名称；缺少自定义模型时，请同时选择 JSON 和同名原始 GLB。'},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='DeskVerse-layout.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('已导出轻量布局 JSON，不包含模型文件。');
 }
 $('export').onclick=exportLayout;$('render-json').onclick=exportLayout;
-// 旧布局中的名称可能因会话内重名而改写。
-const restoredModelNames=new Map();
 // 全部资源离线准备成功后才替换当前方案，旧对象留给撤销及另一方案。
 async function importLayout(files){
  if(busy||planDrag||activeDrag||seatPan||transform.dragging)return;
@@ -650,9 +655,10 @@ async function importLayout(files){
      buffer=sharedSources.get(path)?.buffer||await fetchModelBuffer(path,label);
      if(repeatedPaths.has(path)&&!sharedSources.has(path))sharedSources.set(path,{buffer,template:undefined});
     }else{
-     customIdentity=JSON.stringify([key,descriptor.modelName,descriptor.sourceFile]);
-     const custom=modelLibrary.find(restoredModelNames.get(customIdentity)??descriptor.modelName);
-     if(custom?.sourceFile===descriptor.sourceFile)buffer=custom.buffer;
+     customIdentity=layoutModelIdentity(key,descriptor.modelName,descriptor.sourceFile);
+     const boundName=layoutModelBindings.get(customIdentity),custom=modelLibrary.find(boundName??descriptor.modelName);
+     const cached=custom?.sourceFile===descriptor.sourceFile?custom.buffer:undefined;
+     if(boundName)buffer=cached;
      if(!buffer){
       const filename=descriptor.sourceFile.split('/').pop();
       // 同名原文件可能指向不同网格，缺少会话记录时用布局中的唯一名称区分。
@@ -660,8 +666,10 @@ async function importLayout(files){
       const matching=list.filter(file=>/\.glb$/i.test(file.name)&&(fileModelName(file.name)===descriptor.modelName||!sharedName&&file.name===filename));
       const expected=sharedName?descriptor.modelName+'.glb':filename;
       if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+expected);
-      if(!matching[0])throw new Error('缺少模型「'+(descriptor.modelName??filename)+'」。请重新点击“导入布局”，同时选择 JSON 和 '+expected+'。');
-      if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();
+      if(matching[0]){
+       if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();
+      }else if(cached)buffer=cached;
+      else throw new Error('缺少模型「'+(descriptor.modelName??filename)+'」。请重新点击“导入布局”，同时选择 JSON 和 '+expected+'。');
      }
     }
     $('loading-text').textContent='正在恢复 '+object.name+'…';
@@ -691,7 +699,7 @@ async function importLayout(files){
   for(const [record,{buffer,identity}] of customBuffers){
    const source=record.layoutSource,name=source.modelName;
    source.modelName=(await modelLibrary.register({name,sourceFile:source.sourceFile,buffer,options:source.options,role:source.role})).name;
-   if(name!==source.modelName)restoredModelNames.set(identity,source.modelName);
+   layoutModelBindings.set(identity,source.modelName);
   }
   checkpoint();for(const r of staged)if(used.has(r.id))records.set(r.id,r);committed=true;
   restore({items,selectedId:items.find(r=>!records.get(r.id).locked)?.id,drawerOpenings:Object.fromEntries((state.drawers||[]).map(d=>[d.id,d.opening])),doorOpening:state.doors?.[0]?.opening??1});
