@@ -87,7 +87,7 @@ function createScreen(model) {
   };
 }
 
-function createProjectedScreen(model, [left, right, bottom, top, bottomDepth, topDepth, facing = 1, curve = 0]) {
+function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, topDepth, facing = 1, curve = 0}) {
   // 联想模型的外壳、屏幕和原壁纸共用一个网格，只在屏幕的正面区域投影媒体。
   const source = model.getObjectByProperty('isMesh', true);
   const width = right - left, height = top - bottom;
@@ -98,10 +98,11 @@ function createProjectedScreen(model, [left, right, bottom, top, bottomDepth, to
   const material = new THREE.MeshBasicMaterial({toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1});
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, {screenRect, screenDepth, mediaSize});
-    shader.vertexShader = `varying vec3 screenPosition;\n${shader.vertexShader}`
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nscreenPosition = position;');
+    const screenVaryings = 'varying vec3 screenPosition;\nvarying vec3 screenViewPosition;\nvarying vec3 screenViewNormal;\n';
+    shader.vertexShader = `${screenVaryings}${shader.vertexShader}`
+      .replace('#include <project_vertex>', '#include <project_vertex>\nscreenPosition = position;\nscreenViewPosition = mvPosition.xyz;\nscreenViewNormal = normalMatrix[2];');
     shader.fragmentShader = `
-      varying vec3 screenPosition;
+      ${screenVaryings}
       uniform vec4 screenRect;
       uniform vec4 screenDepth;
       uniform vec2 mediaSize;
@@ -111,14 +112,18 @@ function createProjectedScreen(model, [left, right, bottom, top, bottomDepth, to
       float minDepth = mix(screenDepth.x, screenDepth.y, screenUV.y) + screenDepth.w * centeredX * centeredX;
       // 只投影面向屏幕正面的三角形，避免在背壳与侧边显示媒体。
       float faceZ = normalize(cross(dFdx(screenPosition), dFdy(screenPosition))).z;
-      if (faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
       if (screenDepth.z < 0.0) screenUV.x = 1.0 - screenUV.x;
       vec2 mediaUV = (screenUV - 0.5) / mediaSize + 0.5;
+      // 在裁剪和留黑边之前计算梯度，保证缩小时正确采样图片 mipmap。
+      vec2 mediaDx = dFdx(mediaUV), mediaDy = dFdy(mediaUV);
+      // 曲面边缘从斜后方仍可能露出朝前的小面，限制在屏幕正面附近观察。
+      vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
+      float viewFacing = dot(normalize(screenViewNormal), viewToCamera) * screenDepth.z;
+      if (viewFacing < -0.4 || faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
       if (any(lessThan(mediaUV, vec2(0.0))) || any(greaterThan(mediaUV, vec2(1.0)))) {
         diffuseColor.rgb = vec3(0.006, 0.007, 0.006);
       } else {
-        vec2 vMapUv = mediaUV;
-        #include <map_fragment>
+        ${THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'textureGrad( map, mediaUV, mediaDx, mediaDy )')}
       }
     `);
   };
@@ -170,6 +175,9 @@ function releaseMedia(media) {
     media.video.pause();
     media.video.removeAttribute('src');
     media.video.load();
+  } else if (media.texture) {
+    // 材质的缓存 uniform 可能还引用已释放的纹理，解除它对解码图片的引用。
+    media.texture.image = null;
   }
   if (media.objectUrl) URL.revokeObjectURL(media.src);
 }
