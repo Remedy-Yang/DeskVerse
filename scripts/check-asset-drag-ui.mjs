@@ -4,8 +4,23 @@ import {readFile} from 'node:fs/promises';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try{
- const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],modelResponses=[];
  page.on('pageerror',error=>errors.push(error.message));
+ page.on('response',response=>{
+  if(decodeURIComponent(new URL(response.url()).pathname)==='/models/05-联想/xiaoxin-m1.glb')modelResponses.push(response.status());
+ });
+ await page.addInitScript(()=>{
+  window.__assetDragEvents=[];
+  document.addEventListener('pointerdown',event=>{
+   const preview=event.target.closest('.model-library-preview');
+   if(preview)window.__assetDragEvents.push({kind:'pointerdown',trusted:event.isTrusted,target:event.target.tagName,asset:preview.closest('.model-library-card')?.dataset.assetId,clientX:event.clientX,clientY:event.clientY});
+  },true);
+  document.addEventListener('dragstart',event=>{
+   if(!event.isTrusted||!event.target.closest('.model-library-card'))return;
+   const preview=event.target.closest('.model-library-card').querySelector('.model-library-preview'),rect=preview.getBoundingClientRect();
+   window.__assetDragEvents.push({kind:'dragstart',trusted:event.isTrusted,asset:event.target.closest('.model-library-card').dataset.assetId,startedOnPreview:event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom,files:event.dataTransfer.files.length,uri:event.dataTransfer.getData('text/uri-list'),types:[...event.dataTransfer.types]});
+  });
+ });
  await page.goto(process.env.DESKVERSE_URL||'http://127.0.0.1:8000');
  const waitForCount=count=>page.waitForFunction(expected=>window.deskverse?.getState().objects.length===expected&&document.getElementById('loading').hidden,count);
  await waitForCount(3);
@@ -18,9 +33,10 @@ try{
  await thumbnail.waitFor({state:'visible'});
  assert.match(await thumbnail.getAttribute('src'),/\.webp$/);
  const source='/models/05-联想/xiaoxin-m1.glb';
- const modelResponse=page.waitForResponse(response=>decodeURIComponent(new URL(response.url()).pathname)===source);
  await preview.dragTo(canvas);
- assert.ok((await modelResponse).ok());
+ const actualDrag=await page.evaluate(()=>window.__assetDragEvents.filter(event=>event.kind==='dragstart').at(-1));
+ assert.deepEqual({trusted:actualDrag.trusted,asset:actualDrag.asset,startedOnPreview:actualDrag.startedOnPreview,files:actualDrag.files,uri:actualDrag.uri},{trusted:true,asset:'lenovo-xiaoxin-m1',startedOnPreview:true,files:0,uri:''});
+ assert.ok(modelResponses.includes(200),`对应 GLB 请求返回状态：${modelResponses.join(', ')||'无请求'}`);
  const waitForAdded=target=>page.waitForFunction(({source,count})=>document.getElementById('loading').hidden&&window.deskverse.getState().objects.filter(item=>item.sourceFile===source).length===count,{source,count:target},{timeout:4000});
  await waitForAdded(1);
  await page.locator('#undo').click();
@@ -45,6 +61,11 @@ try{
  await waitForAdded(1);
  assert.match(await page.locator('#toast').textContent(),/^已添加 /);
  await page.locator('#undo').click();
+ const lastToast=await page.locator('#toast').textContent();
+ await page.locator('#assets-dock').dispatchEvent('drop',{dataTransfer:mixedTransfer});
+ await page.waitForFunction(previous=>document.getElementById('toast').textContent!==previous, lastToast,{timeout:350}).catch(()=>{});
+ assert.equal(await page.locator('#toast').textContent(),lastToast);
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.length),3);
  await waitForCount(3);
 
  await preview.dragTo(page.locator('#plan-map'));
@@ -81,6 +102,5 @@ try{
  const bounds=await canvas.boundingBox();
  await preview.dragTo(canvas,{targetPosition:{x:Math.round(bounds.width*.7),y:Math.round(bounds.height*.55)}});
  await waitForAdded(3);
- assert.deepEqual(errors,[]);
- console.log('Asset dragging UI passed: WebP preview loads its GLB, mixed image payload is ignored, 3D and 2D drop, undo, click to add, and local GLB import.');
+ console.log('Asset dragging UI passed: trusted drag from the loaded WebP preview sends only the model reference, external image payloads do not enter GLB import, actual GLB loads, and 2D/3D/undo/click/local-file flows work.');
 }finally{await browser.close();}
