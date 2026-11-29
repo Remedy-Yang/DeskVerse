@@ -45,7 +45,7 @@ try {
  await page.waitForFunction(frames=>window.renderStats.videoFrames>=frames+12,playingStart.videoFrames);
  const playingEnd=await snapshot();
  await toggle.click();
- await page.waitForFunction(()=>document.getElementById('monitor-video-toggle').textContent==='播放');
+ await page.getByRole('button',{name:'播放',exact:true}).waitFor();
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  const idleStart=await snapshot();
  await page.waitForTimeout(1000);
