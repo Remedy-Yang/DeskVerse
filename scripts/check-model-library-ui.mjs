@@ -180,6 +180,19 @@ try{
  await input.setInputFiles([caseDistinct,lowerFile,capitalFile]);
  await importedCount(5);
  assert.deepEqual(await currentModels(),caseModels);
+ // 旧布局的自定义来源可能与重命名后的资产库路径相同。
+ const customPath='/models/04-生活摆件/杯子.glb',customName='自定义杯子';
+ const customLayout={...layout,buffer:Buffer.from(JSON.stringify({
+  ...json,
+  models:{custom:{...json.models.custom,sourceFile:customPath,modelName:customName}},
+  objects:[{...json.objects[0],sourceFile:customPath,name:customName}]
+ }))};
+ await input.setInputFiles(customLayout);
+ await page.getByRole('status').filter({hasText:`缺少模型「${customName}」`}).waitFor({timeout:8000});
+ assert.deepEqual(await currentModels(),caseModels);
+ await input.setInputFiles([customLayout,{...original,name:'杯子.glb'}]);
+ await importedCount(1);
+ assert.deepEqual(await currentModels(),[{sourceFile:customPath,dimensionsCm:restored.dimensionsCm}]);
  assert.deepEqual(errors,[]);
  console.log('Model library UI passed: keyboard filters, model aliases, Lenovo placement and layout recovery with colliding file names.');
 }finally{await browser.close();}

@@ -671,7 +671,13 @@ async function importLayout(files){
   if(asset.previousPath)catalogByPath.set(asset.previousPath,asset);
  }
  // 布局只能引用目录中已知的路径；名称相同的本地模型仍按原文件恢复。
- const assetFor=descriptor=>Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin)?LAYOUT_ASSETS[descriptor.builtin]:catalogByPath.get(descriptor.sourceFile);
+ const assetFor=descriptor=>{
+  if(Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin))return LAYOUT_ASSETS[descriptor.builtin];
+  const asset=catalogByPath.get(descriptor.sourceFile);
+  // 新路径可能已出现在旧的自定义布局中，命名布局须同时匹配资产名。
+  if(asset?.previousPath&&descriptor.sourceFile===asset.path&&descriptor.modelName!==undefined&&descriptor.modelName!==asset.name)return undefined;
+  return asset;
+ };
  const pathFor=asset=>asset?new URL(asset.file?'./assets/'+asset.file:asset.path,document.baseURI).href:null;
  setBusy(true,'正在读取布局，原场景保持不变…');
  try{
