@@ -237,9 +237,15 @@ input[type="range"]:disabled { cursor: not-allowed; }
   color: var(--danger);
 }
 
+:root { --sidebar-top: 82px; }
+.sidebar { top: var(--sidebar-top); }
+@media (max-height: 650px) and (width > 600px) {
+  :root { --sidebar-top: 76px; }
+}
+
 /* 可收起的光学仪器，打开后只在内容区滚动。 */
 .viewport {
-  --projection-top: 174px;
+  --projection-top: var(--sidebar-top);
   --projection-height: 39px;
   --optics-top: calc(var(--projection-top) + var(--projection-height) + 5px);
 }
