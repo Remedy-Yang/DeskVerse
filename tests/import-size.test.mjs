@@ -131,15 +131,16 @@ test('Restoring a photo estimate rebinds its original category and reference cho
  assert.equal(record.activeSizeVariantId,null);
 });
 
-function meshRecord(vertices,orientation){
+function meshRecord(vertices,orientation,indices){
  const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+ if(indices)geometry.setIndex(indices);
  const reference=prepareReferenceModel(new T.Mesh(geometry));
  if(orientation)reference.orientationRoot.quaternion.copy(orientation);
  return {...reference,...normalizeModel(reference.model,60),calibrated:false,referenceSizeIndex:null,activeSizeVariantId:null};
 }
 
 test('An obliquely imported tetrahedron uses exact bounds after a quarter turn',()=>{
- const record=meshRecord([0,0,0,2,0,0,0,2,0,0,0,1],turn('z',45));
+ const record=meshRecord([0,0,0,2,0,0,0,2,0,0,0,1],turn('z',45),[0,1,2,0,3,1,0,2,3,1,3,2]);
  setDimensions(record,[24,20,6]);record.calibrated=true;record.importSize=captureImportSize(record);
  rotateRecord(record,'x');record.root.scale.setScalar(7);record.calibrated=false;
  assert.equal(restoreImportSize(record),true);
@@ -158,4 +159,43 @@ test('An oblique planar model restores its true calibrated extent when a solutio
  nearArray(record.root.scale.toArray(),[6,17/7,4]);
  nearArray(getDimensions(record).toArray(),[2.4,6.8,12]);
  assert.deepEqual(pose(record),before);
+});
+
+test('A static skinned model measures both the joint and mesh in the same frame',()=>{
+ const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([0,0,0,2,0,0,0,1,0],3));
+ geometry.setAttribute('skinIndex',new T.Uint16BufferAttribute(new Uint16Array(12),4));
+ geometry.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0],4));
+ const model=new T.Group(),skin=new T.SkinnedMesh(geometry),joint=new T.Bone();
+ model.add(joint,skin);model.updateMatrixWorld(true);skin.bind(new T.Skeleton([joint]));
+ const reference=prepareReferenceModel(model);
+ const record={...reference,...normalizeModel(reference.model,40)};
+ record.root.position.set(5,10,15);record.root.updateMatrixWorld(true);
+ setModelOrientation(record,turn('x',90));
+ nearArray(getDimensions(record).toArray(),[40,0,20]);
+ nearArray(new T.Box3().setFromObject(record.root,true).getSize(new T.Vector3()).toArray(),[40,0,20]);
+});
+
+test('Mixed primitives are part of the physical size compatibility check',()=>{
+ for(const Primitive of [T.Line,T.Points]){
+  const model=new T.Group();
+  const plane=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([0,0,0,2,2,0,0,0,3,2,2,3],3)).setIndex([0,1,2,1,3,2]);
+  model.add(new T.Mesh(plane));
+  model.add(new Primitive(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0],3))));
+  const reference=prepareReferenceModel(model);
+  const record={...reference,...normalizeModel(reference.model,60)};
+  record.root.scale.set(3,2,4);record.importSize=captureImportSize(record);
+  setModelOrientation(record,turn('z',T.MathUtils.radToDeg(Math.atan2(3,4))));
+  const before=state(record);
+  assert.throws(()=>restoreImportSize(record),/当前朝向.*保持现状/);
+  assert.deepEqual(state(record),before);
+ }
+});
+
+test('Quarter-turn roundoff on a collapsed axis does not invalidate calibration',()=>{
+ const record=makeRecord([2,0,6]);
+ record.importSize=captureImportSize(record);
+ rotateRecord(record,'x');record.calibrated=true;record.root.scale.z*=2;
+ const before=state(record);
+ assert.equal(restoreImportSize(record),false);
+ assert.deepEqual(state(record),before);
 });

@@ -25,9 +25,9 @@ function scaleOnGeometry(record,baseline,relative){
  const cross=new Vector3(),sourceSquared=new Vector3(),targetSquared=new Vector3();
  const local=new Matrix4(),instance=new Matrix4(),matrix=new Matrix4();
  let first=true;
- orientation.updateWorldMatrix(false,true);
+ record.root.updateMatrixWorld(true);
  orientation.traverse(mesh=>{
-  const positions=mesh.isMesh&&mesh.geometry.getAttribute('position');
+  const positions=mesh.geometry?.getAttribute('position');
   if(!positions||mesh.userData.renderOnly)return;
   local.identity();
   for(let node=mesh;node!==orientation.parent;node=node.parent)local.premultiply(node.matrix);
@@ -36,7 +36,9 @@ function scaleOnGeometry(record,baseline,relative){
    matrix.copy(local);
    if(mesh.isInstancedMesh){mesh.getMatrixAt(index,instance);matrix.multiply(instance);}
    for(let vertex=0;vertex<positions.count;vertex++){
-    mesh.getVertexPosition(vertex,point).applyMatrix4(matrix);
+    if(mesh.isMesh)mesh.getVertexPosition(vertex,point);
+    else point.fromBufferAttribute(positions,vertex);
+    point.applyMatrix4(matrix);
     if(first){origin.copy(point);first=false;continue;}
     point.sub(origin);desired.copy(point).applyQuaternion(inverse).multiply(scaled).applyQuaternion(relative);
     for(let axis=0;axis<3;axis++){
@@ -70,6 +72,7 @@ export function restoreImportSize(record){
  if(baseline.orientation)relative.multiply(new Quaternion().fromArray(baseline.orientation).normalize().invert());
  const rotation=new Matrix4().makeRotationFromQuaternion(relative).elements;
  let targetScale=[];
+ const collapsedAxes=new Set();
  axes: for(let row=0;row<3;row++){
   let dominant=0,weight=0,source=-1,sourceWeight=0;
   for(let col=0;col<3;col++){
@@ -80,17 +83,19 @@ export function restoreImportSize(record){
    if(source!==-1&&!sameScale(baseline.scale[source],baseline.scale[col])){
     targetScale=scaleOnGeometry(record,baseline,relative);
     if(!targetScale)throw new Error('当前朝向无法在保持物理尺寸的情况下恢复导入缩放，已保持现状。');
+    collapsedAxes.clear();
     break axes;
    }
    if(component>sourceWeight){source=col;sourceWeight=component;}
   }
   targetScale.push(baseline.scale[source===-1?dominant:source]);
+  if(source===-1)collapsedAxes.add(row);
  }
  let changed=false;
  for(const [axis,scale] of targetScale.entries()){
   const size=record.baseSize.getComponent(axis);
   if(!positive(scale)||!dimension(size*scale))throw new Error('恢复后的尺寸或缩放无效，已保持现状。');
-  if(size>0&&!sameScale(currentScale[axis],scale))changed=true;
+  if(!collapsedAxes.has(axis)&&size>0&&!sameScale(currentScale[axis],scale))changed=true;
  }
  if(!changed)return false;
  record.root.scale.fromArray(targetScale);

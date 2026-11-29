@@ -77,9 +77,10 @@ export function setModelOrientation(record,quaternion){
  // 用未缩放的内容坐标实测；旋转旧包围盒会放大斜置的非盒状模型。
  content.matrixWorld.identity();
  try{
+  orientation.updateMatrixWorld(true);
   const box=new T.Box3().setFromObject(orientation,true),center=box.getCenter(new T.Vector3());
   box.getSize(record.baseSize);content.position.set(-center.x,-box.min.y,-center.z);
- }finally{record.root.updateWorldMatrix(true,true);}
+ }finally{record.root.updateWorldMatrix(true,false);record.root.updateMatrixWorld(true);}
  return true;
 }
 function reorientRecord(record,next,{preserveSize=true}={}){
