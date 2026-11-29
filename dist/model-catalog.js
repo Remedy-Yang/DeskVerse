@@ -1,7 +1,7 @@
 // 资产按物品或型号命名，旧布局可通过历史路径定位。
 export const MODEL_PREVIEW_WIDTH=320,MODEL_PREVIEW_HEIGHT=240;
-function model(id,name,folder,previousDirectory,targetSize,categoryId='generic',rotationDeg){
- return {id,name,category:folder.slice(3),path:`/models/${folder}/${name}.glb`,previousPath:`/models/${previousDirectory}/base_basic_pbr.glb`,options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{})}};
+function model(id,name,folder,previousDirectory,targetSize,categoryId='generic',rotationDeg,monitorScreen){
+ return {id,name,category:folder.slice(3),path:`/models/${folder}/${name}.glb`,previousPath:`/models/${previousDirectory}/base_basic_pbr.glb`,options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{}),...(monitorScreen?{monitorScreen}:{})}};
 }
 function lenovo(id,name,productType,targetSize,rotationDeg,monitorScreen){
  const categoryId=productType==='显示器'?'monitor':productType==='鼠标'?'mouse':'generic';
@@ -23,15 +23,15 @@ export const MODEL_ASSETS=[
  lenovo('thinkvision-p49w-30','ThinkVision P49w-30','显示器',119,null,{left:-.928,right:.920,bottom:.368,top:.872,bottomDepth:.036,topDepth:.036,curve:.092}),
  lenovo('thinkvision-s24-4e','ThinkVision S24-4e','显示器',54,null,{left:-.928,right:.928,bottom:.368,top:1.416,bottomDepth:.063,topDepth:-.145}),
  lenovo('thinkvision-t27qd-40','ThinkVision T27QD-40','显示器',61,null,{left:-.928,right:.920,bottom:.520,top:1.496,bottomDepth:.126,topDepth:.098}),
- lenovo('thinkbook-14-g9-ipl','ThinkBook 14 G9 IPL','笔记本',32),
- lenovo('thinkbook-14-plus-2026','ThinkBook 14+ 2026 酷睿 Ultra 5 AI','笔记本',32),
- lenovo('thinkpad-e14-gen7-intel','ThinkPad E14 Gen 7 Intel','笔记本',32),
- lenovo('y7000p-2026-1','拯救者 Y7000P 2026（版本 1）','笔记本',36),
- lenovo('y7000p-2026-2','拯救者 Y7000P 2026（版本 2）','笔记本',36),
- lenovo('y9000p-2026','拯救者 Y9000P 2026','笔记本',36),
- lenovo('yoga-air-14-ultra-aura-2026','YOGA Air 14 Ultra Aura 2026','笔记本',32),
- lenovo('yoga-pro-16-aura','YOGA Pro 16 Aura','笔记本',36),
- lenovo('xiaoxin-air14','联想小新 Air 14','笔记本',32),
+ lenovo('thinkbook-14-g9-ipl','ThinkBook 14 G9 IPL','笔记本',32,null,{left:-.888,right:.896,bottom:.216,top:1.346,bottomDepth:-.687,topDepth:-.688}),
+ lenovo('thinkbook-14-plus-2026','ThinkBook 14+ 2026 酷睿 Ultra 5 AI','笔记本',32,null,{left:-.928,right:.922,bottom:.232,top:1.436,bottomDepth:-.554,topDepth:-.866}),
+ lenovo('thinkpad-e14-gen7-intel','ThinkPad E14 Gen 7 Intel','笔记本',32,null,{left:-.896,right:.896,bottom:.161,top:1.392,bottomDepth:-.694,topDepth:-.699}),
+ lenovo('y7000p-2026-1','拯救者 Y7000P 2026（版本 1）','笔记本',36,null,{left:-.888,right:.888,bottom:.152,top:1.227,bottomDepth:-.570,topDepth:-.570}),
+ lenovo('y7000p-2026-2','拯救者 Y7000P 2026（版本 2）','笔记本',36,null,{left:-.920,right:.916,bottom:.701,top:1.549,bottomDepth:-.313,topDepth:.348}),
+ lenovo('y9000p-2026','拯救者 Y9000P 2026','笔记本',36,null,{left:-.898,right:.896,bottom:.235,top:1.265,bottomDepth:-.427,topDepth:-.899}),
+ lenovo('yoga-air-14-ultra-aura-2026','YOGA Air 14 Ultra Aura 2026','笔记本',32,null,{left:-.928,right:.928,bottom:.150,top:1.226,bottomDepth:-.502,topDepth:-.890}),
+ lenovo('yoga-pro-16-aura','YOGA Pro 16 Aura','笔记本',36,null,{left:-.896,right:.908,bottom:.182,top:1.217,bottomDepth:-.502,topDepth:-.892}),
+ lenovo('xiaoxin-air14','联想小新 Air 14','笔记本',32,null,{left:-.928,right:.928,bottom:.166,top:1.231,bottomDepth:-.487,topDepth:-.849}),
  lenovo('legion-m6xs','拯救者 M6XS 无线游戏鼠标','鼠标',12,[-90,0,0]),
  lenovo('thinkpad-bluetooth-silent-mouse','ThinkPad 蓝牙静音鼠标','鼠标',11,[90,0,0]),
  lenovo('yoga-bluetooth-silent-mouse','YOGA 蓝牙静音鼠标','鼠标',11),
@@ -40,7 +40,7 @@ export const MODEL_ASSETS=[
  model('keyboard-pbr','键盘','02-数码外设','02-数码外设/键盘',32,'keyboard',[-90,0,0]),
  {id:'monitor',name:'显示器',category:'数码外设',path:'/assets/monitor-real.glb',previewDirection:[-1,.6,-1.2],previewExposure:.65,options:{name:'显示器',targetSize:53.9,dimensions:[53.9,40.7,16.3],calibrated:false,categoryId:'monitor',icon:'monitor',monitorVideo:true}},
  model('headphones-pbr','耳机','02-数码外设','02-数码外设/耳机',22),
- model('laptop-pbr','笔记本','02-数码外设','02-数码外设/笔记本',36),
+ model('laptop-pbr','笔记本','02-数码外设','02-数码外设/笔记本',36,'generic',null,{left:-.852,right:.884,bottom:.173,top:1.154,bottomDepth:-.606,topDepth:-.606}),
  model('camera-pbr','相机','02-数码外设','02-数码外设/相机',24),
  model('monitor-arm-pbr','显示器支架','02-数码外设','02-数码外设/显示器支架',45),
  model('controller-pbr','手柄','02-数码外设','02-数码外设/手柄',16),

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {MODEL_ASSETS} from '../dist/model-catalog.js';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 try {
@@ -179,11 +180,13 @@ try {
  const cards=sponsor.locator('[data-asset-id]:visible');
  const ids=await cards.evaluateAll(items=>items.map(item=>item.dataset.assetId));
  assert.equal(ids.length,11);
+ const laptops=MODEL_ASSETS.filter(asset=>asset.productType==='笔记本'||asset.id==='laptop-pbr');
+ assert.equal(laptops.length,10);
+ await sponsor.getByRole('button',{name:/全部/}).click();
  const state=()=>page.evaluate(()=>window.deskverse.getState());
  const retained=new Map();
- for(const assetId of ids){
-  const sourceFile=`/models/05-联想/${assetId.slice('lenovo-'.length)}.glb`;
-  await sponsor.locator(`[data-asset-id="${assetId}"] button.model-library-add`).click();
+ for(const {id:assetId,path:sourceFile} of [...MODEL_ASSETS.filter(asset=>ids.includes(asset.id)),...laptops]){
+  await page.locator(`#model-library [data-asset-id="${assetId}"] button.model-library-add`).click();
   const added=await page.waitForFunction(path=>document.getElementById('loading').hidden&&window.deskverse.getState().objects.find(object=>object.sourceFile===path),sourceFile);
   await control('暂停').waitFor();
   const {id,worldBoundsCm}=await added.jsonValue();
@@ -205,7 +208,7 @@ try {
   assert.deepEqual((await state()).objects.find(object=>object.id===id).worldBoundsCm,worldBoundsCm);
   await page.locator('#monitor-demo-video').click();
   await control('暂停').waitFor();
-  if(['lenovo-thinkvision-m14t-gen2','lenovo-thinkvision-p49w-30'].includes(assetId)){
+  if(['lenovo-thinkvision-m14t-gen2','lenovo-thinkvision-p49w-30','laptop-pbr'].includes(assetId)){
    await chooseVideo(`${assetId}.mp4`);
    await control('暂停').click();
    retained.set(assetId,{sourceFile,id});
@@ -224,10 +227,17 @@ try {
  await text('monitor-video-name','默认壁纸');
  await selectScreen(portable.id);
  await text('monitor-video-name','lenovo-thinkvision-m14t-gen2.mp4');
+ const laptop=retained.get('laptop-pbr');
+ await selectScreen(laptop.id);
+ await text('monitor-video-name','laptop-pbr.mp4');
+ await page.locator('#monitor-wallpaper').click();
+ await text('monitor-video-name','默认壁纸');
  await page.locator('[data-workspace="a"]').click();
  await selectScreen(curved.id);
  await text('monitor-video-name','lenovo-thinkvision-p49w-30.mp4');
  await control('播放').waitFor();
+ await selectScreen(laptop.id);
+ await text('monitor-video-name','laptop-pbr.mp4');
  const layoutDownload=page.waitForEvent('download');
  await page.locator('#export').click();
  const layoutChunks=[];
@@ -236,16 +246,18 @@ try {
  const lenovoLayout=JSON.parse(layoutBuffer);
  assert.ok(Object.values(lenovoLayout.models).every(model=>!Object.hasOwn(model.options,'monitorScreen')));
  await page.locator('#layout-input').setInputFiles({name:'lenovo.json',mimeType:'application/json',buffer:layoutBuffer});
- const restored=await page.waitForFunction(({sourceFile,id})=>document.getElementById('loading').hidden&&window.deskverse.getState().objects.find(object=>object.sourceFile===sourceFile&&object.id!==id),curved);
- await selectScreen((await restored.jsonValue()).id);
- await control('暂停').waitFor();
- await text('monitor-video-name','DeskVerse 演示片');
- await checkLenovoProjection(browser,page.url());
+ for(const device of [curved,laptop]){
+  const restored=await page.waitForFunction(({sourceFile,id})=>document.getElementById('loading').hidden&&window.deskverse.getState().objects.find(object=>object.sourceFile===sourceFile&&object.id!==id),device);
+  await selectScreen((await restored.jsonValue()).id);
+  await control('暂停').waitFor();
+  await text('monitor-video-name','DeskVerse 演示片');
+ }
+ await checkScreenProjection(browser,page.url());
  assert.deepEqual(errors,[]);
- console.log('Monitor UI passed: default regression and 11 Lenovo displays, including local media, seeking, audio, A/B isolation, layout restore, bounds and screen projection.');
+ console.log('Screen media passed: default monitor, 11 Lenovo monitors and 10 laptop models, including playback, seeking, wallpaper, layout restore and rendered pixels.');
 } finally {await browser.close();}
 
-async function checkLenovoProjection(browser,url){
+async function checkScreenProjection(browser,url){
  const page=await browser.newPage();
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
@@ -273,7 +285,7 @@ async function checkLenovoProjection(browser,url){
    const legionRecesses={'lenovo-legion-pro-32ud-10':.5875,'lenovo-legion-r27qe':.6907};
    const isPink=(frame,i)=>frame[i]>230&&frame[i+1]<24&&frame[i+2]>230;
    const isCyan=(frame,i)=>frame[i]<24&&frame[i+1]>230&&frame[i+2]>175;
-   for(const asset of MODEL_ASSETS.filter(asset=>asset.productType==='显示器')){
+   for(const asset of MODEL_ASSETS.filter(asset=>asset.options.monitorScreen)){
     const front=asset.id==='lenovo-thinkvision-m14t-gen2'?-1:1;
     const model=(await loader.loadAsync(asset.path)).scene;
     const root=new THREE.Group(),scene=new THREE.Scene();
@@ -288,7 +300,12 @@ async function checkLenovoProjection(browser,url){
     await Promise.resolve();
     const ready=async()=>{while(media.player.state.loading)await new Promise(resolve=>setTimeout(resolve,16));};
     await ready();
-    const checkDemo=asset.id==='lenovo-thinkvision-p49w-30'||asset.id==='lenovo-thinkvision-m14t-gen2';
+    const checkDemo=asset.productType==='笔记本'||asset.id==='laptop-pbr'||['lenovo-thinkvision-p49w-30','lenovo-thinkvision-m14t-gen2'].includes(asset.id);
+    if(checkDemo){
+     // 解码就绪时 VideoTexture 的首个帧回调可能尚未执行。
+     const deadline=performance.now()+2000;
+     while(media.player.state.playing&&media.player.state.time<.12&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,16));
+    }
     const demoFrame=checkDemo?capture(front,perspective):null;
     media.player.showWallpaper();
     let demoCoverage;
@@ -337,14 +354,14 @@ async function checkLenovoProjection(browser,url){
    renderer.dispose();
    return results;
   });
-  assert.equal(projections.length,11);
+  assert.equal(projections.length,21);
   for(const result of projections){
    const {id,leftPixels,rightPixels,mirrored,backChanged,wallpaperChanged}=result;
    assert.ok(leftPixels>3200&&rightPixels>3200&&mirrored<30&&!backChanged&&!wallpaperChanged,JSON.stringify(result));
    if(id==='lenovo-thinkvision-p49w-30')assert.ok(leftPixels<3800&&rightPixels<3800,'A 16:9 photo must keep its aspect ratio on the ultrawide screen');
    assert.ok(result.recessCovered,`${id}: photo must cover the recessed part of the screen`);
    if(id==='lenovo-l24i-4b')assert.ok(result.topCoverage>1500,`Tilted L24i-4b media pixels in top view: ${result.topCoverage}`);
-   if(id==='lenovo-thinkvision-p49w-30'||id==='lenovo-thinkvision-m14t-gen2')assert.ok(result.demoCoverage>2500,`${id}: demo must update perspective view pixels`);
+   if(result.demoCoverage!==undefined)assert.ok(result.demoCoverage>2500,`${id}: demo must update perspective view pixels, got ${result.demoCoverage}`);
   }
   assert.deepEqual(errors,[]);
  }finally{await page.close();}

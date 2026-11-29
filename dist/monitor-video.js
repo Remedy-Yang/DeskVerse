@@ -88,19 +88,20 @@ function createScreen(model) {
 }
 
 function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, topDepth, facing = 1, curve = 0}) {
-  // 联想模型的外壳、屏幕和原壁纸共用一个网格，只在屏幕的正面区域投影媒体。
+  // 扫描模型的外壳、屏幕和原壁纸共用一个网格，只在屏幕正面投影媒体。
   const source = model.getObjectByProperty('isMesh', true);
   const width = right - left, height = top - bottom;
   const aspect = width / Math.hypot(height, topDepth - bottomDepth);
   const screenRect = {value: new THREE.Vector4(left, bottom, width, height)};
   const screenDepth = {value: new THREE.Vector4(bottomDepth, topDepth, facing, curve)};
+  const screenNormal = {value: new THREE.Vector3(0, (bottomDepth - topDepth) / height, facing)};
   const mediaSize = {value: new THREE.Vector2()};
   const material = new THREE.MeshBasicMaterial({toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1});
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, {screenRect, screenDepth, mediaSize});
+    Object.assign(shader.uniforms, {screenRect, screenDepth, screenNormal, mediaSize});
     const screenVaryings = 'varying vec3 screenPosition;\nvarying vec3 screenViewPosition;\nvarying vec3 screenViewNormal;\n';
-    shader.vertexShader = `${screenVaryings}${shader.vertexShader}`
-      .replace('#include <project_vertex>', '#include <project_vertex>\nscreenPosition = position;\nscreenViewPosition = mvPosition.xyz;\nscreenViewNormal = normalMatrix[2];');
+    shader.vertexShader = `uniform vec3 screenNormal;\n${screenVaryings}${shader.vertexShader}`
+      .replace('#include <project_vertex>', '#include <project_vertex>\nscreenPosition = position;\nscreenViewPosition = mvPosition.xyz;\nscreenViewNormal = normalMatrix * screenNormal;');
     shader.fragmentShader = `
       ${screenVaryings}
       uniform vec4 screenRect;
@@ -116,11 +117,9 @@ function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, to
       vec2 mediaUV = (screenUV - 0.5) / mediaSize + 0.5;
       // 在裁剪和留黑边之前计算梯度，保证缩小时正确采样图片 mipmap。
       vec2 mediaDx = dFdx(mediaUV), mediaDy = dFdy(mediaUV);
-      // 仅曲面屏限制斜后方视角。平面屏以三角形朝向为准，允许俯视被倾斜或拉伸的面板。
-      if (screenDepth.w != 0.0) {
-        vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
-        if (dot(normalize(screenViewNormal), viewToCamera) * screenDepth.z < -0.4) discard;
-      }
+      // 依据屏幕倾角排除背面，而非以机身坐标轴判断；倾斜屏仍可从俯视角观看。
+      vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
+      if (dot(normalize(screenViewNormal), viewToCamera) < -0.4) discard;
       if (faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
       if (any(lessThan(mediaUV, vec2(0.0))) || any(greaterThan(mediaUV, vec2(1.0)))) {
         diffuseColor.rgb = vec3(0.006, 0.007, 0.006);
