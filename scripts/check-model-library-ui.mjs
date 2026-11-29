@@ -27,6 +27,11 @@ try{
  assert.equal(await monitors.isVisible(),true);
  await monitors.press('Enter');
  assert.deepEqual(await cards.evaluateAll(items=>items.map(item=>item.dataset.assetId)),['lenovo-thinkvision-e27-40']);
+ await search.fill('无匹配型号');
+ const allTypes=types.getByRole('button',{name:/全部/});
+ await allTypes.press('Enter');
+ assert.equal(await allTypes.evaluate(button=>button===document.activeElement),true);
+ assert.equal(await monitors.isVisible(),true);
  await search.fill('ThinkVision M14t Gen 2');
  assert.equal(await cards.count(),1);
  assert.equal(await cards.first().getAttribute('data-asset-id'),'lenovo-thinkvision-m14t-gen2');
@@ -61,6 +66,36 @@ try{
  await page.waitForFunction(source=>window.deskverse.getState().objects.length===1&&window.deskverse.getState().objects[0].sourceFile===source,sourceFile);
  const restored=await page.evaluate(()=>window.deskverse.getState().objects[0]);
  assert.equal(restored.name,modelName);
+ // 再打开同一份旧布局时，已上传的自定义模型应从会话恢复。
+ await input.setInputFiles(layout);
+ await page.waitForFunction(id=>window.deskverse.getState().objects.length===1&&window.deskverse.getState().objects[0].id!==id,restored.id,{timeout:8000});
+ const reopened=await page.evaluate(()=>window.deskverse.getState().objects[0]);
+ assert.equal(reopened.sourceFile,sourceFile);
+ assert.deepEqual(reopened.dimensionsCm,restored.dimensionsCm);
+ // 两份内容不同的同名文件已在会话内时，随布局误选其中一份也不能替换另一份。
+ const firstFile={...original,name:'Chair.glb'};
+ const secondFile={...firstFile,buffer:await readFile('dist/assets/demo-monitor.glb')};
+ const localInput=page.locator('#file-input');
+ const importedCount=count=>page.waitForFunction(n=>window.deskverse?.getState().objects.length===n&&document.getElementById('loading').hidden,count);
+ await localInput.setInputFiles(firstFile);await importedCount(2);
+ await localInput.setInputFiles(secondFile);await importedCount(3);
+ const expected=await page.evaluate(()=>window.deskverse.getState().objects.map(o=>o.dimensionsCm));
+ assert.notDeepEqual(expected[1],expected[2]);
+ const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#export').click()]);
+ const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);
+ const saved={...layout,buffer:Buffer.concat(chunks)};
+ const lastId=await page.evaluate(()=>window.deskverse.getState().objects.at(-1).id);
+ await input.setInputFiles([saved,firstFile]);
+ await page.waitForFunction(id=>window.deskverse.getState().objects.length===3&&window.deskverse.getState().objects.at(-1).id!==id,lastId,{timeout:8000});
+ const dimensions=await page.evaluate(()=>window.deskverse.getState().objects.map(o=>o.dimensionsCm));
+ assert.deepEqual(dimensions,expected);
+ await page.reload();await importedCount(3);
+ await input.setInputFiles([saved,original,firstFile]);
+ await page.getByRole('status').filter({hasText:'Chair (2).glb'}).waitFor({timeout:8000});
+ assert.equal(await page.evaluate(()=>window.deskverse.getState().objects.some(o=>o.sourceFile==='Chair.glb')),false);
+ await input.setInputFiles([saved,original,firstFile,{...secondFile,name:'Chair (2).glb'}]);
+ await page.waitForFunction(()=>window.deskverse.getState().objects.filter(o=>o.sourceFile==='Chair.glb').length===2,null,{timeout:8000});
+ assert.deepEqual(await page.evaluate(()=>window.deskverse.getState().objects.map(o=>o.dimensionsCm)),expected);
  assert.deepEqual(lenovoRequests,[laptopPath]);
  assert.deepEqual(errors,[]);
  console.log('Model library UI passed: keyboard focus with zero results, model aliases, corrected laptop placement and same-name custom layout restoration.');

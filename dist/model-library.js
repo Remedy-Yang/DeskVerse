@@ -15,7 +15,7 @@ export function initModelLibrary({container,loader,onAdd,onError}){
  const search=$('model-library-search'),clear=$('model-library-search-clear'),filters=$('model-library-filters'),status=$('model-library-status'),reset=$('model-library-reset');
  const ui=new AbortController(),listener={signal:ui.signal};
  let disposed=false,started=false,busy=false,adding=null,running=false,scheduled=null,previewRenderer=null,controller=null,customId=0;
- let category='',productType='';
+ let category='',productType=null;
  const empty=node('div','model-library-empty');empty.id='model-library-empty';
  empty.append(node('p','model-library-empty-title','没有找到匹配的模型'));
  const emptyReset=button('model-library-empty-action','清空搜索和筛选');empty.append(emptyReset);
@@ -32,7 +32,7 @@ export function initModelLibrary({container,loader,onAdd,onError}){
   filter.counter.textContent=String(count);
  }
  function chooseCategory(key){
-  category=key;productType='';
+  category=key;productType=null;
   for(const group of groups.values())if(!key||group.key===key)group.collapsed=false;
   applyFilters();
  }
@@ -95,8 +95,8 @@ export function initModelLibrary({container,loader,onAdd,onError}){
    }
    matches+=groupMatches;visible+=groupVisible;
    updateFilter(group.chip,category===group.key,groupMatches);
-   if(group.typeFilters)for(const [type,option] of group.typeFilters)updateFilter(option,productType===type,type?(byType.get(type)||0):groupMatches);
-   const keepTypes=group.types&&(productType||category===group.key);
+   if(group.typeFilters)for(const [type,option] of group.typeFilters)updateFilter(option,(productType??'')===type,type?(byType.get(type)||0):groupMatches);
+   const keepTypes=group.types&&(productType!==null||category===group.key);
    group.section.hidden=!inScope||(!groupVisible&&!keepTypes);
    group.count.textContent=filtered?`${groupVisible} / ${group.cards.length}`:String(group.cards.length);
    syncGroup(group);

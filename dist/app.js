@@ -600,6 +600,8 @@ function exportLayout(){
  const blob=new Blob([JSON.stringify({...state,layoutFormat:'named-models',models,note:'仅保存布局和模型名称；缺少自定义模型时，请同时选择 JSON 和同名原始 GLB。'},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='DeskVerse-layout.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('已导出轻量布局 JSON，不包含模型文件。');
 }
 $('export').onclick=exportLayout;$('render-json').onclick=exportLayout;
+// 旧布局中的名称可能因会话内重名而改写。
+const restoredModelNames=new Map();
 // 全部资源离线准备成功后才替换当前方案，旧对象留给撤销及另一方案。
 async function importLayout(files){
  if(busy||planDrag||activeDrag||seatPan||transform.dragging)return;
@@ -615,12 +617,14 @@ async function importLayout(files){
  try{
   const state=validateLayout(JSON.parse(await jsonFiles[0].text())),items=[],used=new Set();
   if(state.lighting&&!Object.hasOwn(lightingPresets,state.lighting.preset))throw new Error('未知光照预设。');
-  const seenKeys=new Set(),seenPaths=new Set(),repeatedPaths=new Set();
+  const seenKeys=new Set(),seenPaths=new Set(),repeatedPaths=new Set(),customNamesBySource=new Map();
   for(const object of state.objects){
    const legacy=legacyModel(object),key=object.modelKey??legacy.key;
    if(seenKeys.has(key))continue;seenKeys.add(key);
-   const path=pathFor(assetFor(object.modelKey!==undefined?state.models[object.modelKey]:legacy));
-   if(!path)continue;if(seenPaths.has(path))repeatedPaths.add(path);seenPaths.add(path);
+   const descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy,path=pathFor(assetFor(descriptor));
+   if(path){if(seenPaths.has(path))repeatedPaths.add(path);seenPaths.add(path);continue;}
+   const names=customNamesBySource.get(descriptor.sourceFile)||new Set();
+   names.add(descriptor.modelName);customNamesBySource.set(descriptor.sourceFile,names);
   }
   for(const object of state.objects){
    const legacy=legacyModel(object),descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy,key=object.modelKey??legacy.key;
@@ -628,7 +632,7 @@ async function importLayout(files){
    const part=object.modelPart??legacy.part;if(!['root','chair'].includes(part))throw new Error('模型部件无效。');
    let prepared=groups.get(key);
    if(!prepared){
-    let buffer,options=descriptor.options||{};
+    let buffer,customIdentity,options=descriptor.options||{};
     const asset=assetFor(descriptor),path=pathFor(asset);
     // 只转交现有导入器使用的字段，禁止 JSON 注入资源 URL 或其他运行时对象。
     options=Object.fromEntries(['name','categoryId','photoGenerated','photoJobId','demo','locked','icon','targetSize','dimensions','rotationDeg','calibrated','calibrateHeightCm','depthCm','surfaceHeightCm','surfaceFootprintCm','x','y','z','yaw','lightEffect'].filter(key=>Object.hasOwn(options,key)).map(key=>[key,options[key]]));
@@ -646,13 +650,17 @@ async function importLayout(files){
      buffer=sharedSources.get(path)?.buffer||await fetchModelBuffer(path,label);
      if(repeatedPaths.has(path)&&!sharedSources.has(path))sharedSources.set(path,{buffer,template:undefined});
     }else{
-     const filename=descriptor.sourceFile.split('/').pop(),exact=list.filter(file=>file.name===filename);
-     const custom=modelLibrary.find(descriptor.modelName);
-     if(!exact.length&&custom?.sourceFile===descriptor.sourceFile)buffer=custom.buffer;
+     customIdentity=JSON.stringify([key,descriptor.modelName,descriptor.sourceFile]);
+     const custom=modelLibrary.find(restoredModelNames.get(customIdentity)??descriptor.modelName);
+     if(custom?.sourceFile===descriptor.sourceFile)buffer=custom.buffer;
      if(!buffer){
-      const matching=exact.length?exact:list.filter(file=>/\.glb$/i.test(file.name)&&fileModelName(file.name)===descriptor.modelName);
-      if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+filename);
-      if(!matching[0])throw new Error('缺少模型「'+descriptor.modelName+'」。请重新点击“导入布局”，同时选择 JSON 和 '+filename+'。');
+      const filename=descriptor.sourceFile.split('/').pop();
+      // 同名原文件可能指向不同网格，缺少会话记录时用布局中的唯一名称区分。
+      const sharedName=customNamesBySource.get(descriptor.sourceFile).size>1;
+      const matching=list.filter(file=>/\.glb$/i.test(file.name)&&(fileModelName(file.name)===descriptor.modelName||!sharedName&&file.name===filename));
+      const expected=sharedName?descriptor.modelName+'.glb':filename;
+      if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+expected);
+      if(!matching[0])throw new Error('缺少模型「'+(descriptor.modelName??filename)+'」。请重新点击“导入布局”，同时选择 JSON 和 '+expected+'。');
       if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();
      }
     }
@@ -664,7 +672,7 @@ async function importLayout(files){
      else{shared.template=null;releaseModelResources([scene]);}
     }
     prepared=await prepareBuffer(buffer,descriptor.sourceFile,descriptor.role,{...options,includeChair:true},descriptor.role==='item'?shared?.template:null);
-    if(!path)customBuffers.set(prepared.record.id,buffer);
+    if(!path)customBuffers.set(prepared.record,{buffer,identity:customIdentity});
     prepared.record.layoutSource.modelName=descriptor.modelName;
     staged.push(prepared.record,...prepared.children);groups.set(key,prepared);
    }
@@ -680,9 +688,10 @@ async function importLayout(files){
   const importedTable=staged.find(r=>used.has(r.id)&&r.role==='table');
   for(const entry of state.drawers||[])if(!importedTable?.drawerSystems?.some(d=>d.id===entry.id))throw new Error('布局抽屉与模型不匹配。');
   if(state.doors?.length&&!importedTable?.doorSystem)throw new Error('布局柜门与模型不匹配。');
-  for(const r of staged){
-   const buffer=customBuffers.get(r.id);if(!buffer)continue;
-   const source=r.layoutSource;source.modelName=(await modelLibrary.register({name:source.modelName,sourceFile:source.sourceFile,buffer,options:source.options,role:source.role})).name;
+  for(const [record,{buffer,identity}] of customBuffers){
+   const source=record.layoutSource,name=source.modelName;
+   source.modelName=(await modelLibrary.register({name,sourceFile:source.sourceFile,buffer,options:source.options,role:source.role})).name;
+   if(name!==source.modelName)restoredModelNames.set(identity,source.modelName);
   }
   checkpoint();for(const r of staged)if(used.has(r.id))records.set(r.id,r);committed=true;
   restore({items,selectedId:items.find(r=>!records.get(r.id).locked)?.id,drawerOpenings:Object.fromEntries((state.drawers||[]).map(d=>[d.id,d.opening])),doorOpening:state.doors?.[0]?.opening??1});
