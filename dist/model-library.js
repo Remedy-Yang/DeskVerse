@@ -55,7 +55,7 @@ export function initModelLibrary({container,loader,onAdd,onError}){
    types.id=`model-library-types-${groups.size+1}`;
    types.setAttribute('role','group');types.setAttribute('aria-label','联想设备类型');
    group.types=types;
-   group.typeFilters=new Map([['','全部'],['显示器','显示器'],['笔记本','笔记本']].map(([type,label])=>{
+   group.typeFilters=new Map([['','全部'],['显示器','显示器'],['笔记本','笔记本'],['鼠标','鼠标']].map(([type,label])=>{
     const option=filterButton(types,type,label,'model-library-subfilter',value=>{productType=value;applyFilters();});
     option.element.dataset.partnerSubtype=type||'all';return [type,option];
    }));

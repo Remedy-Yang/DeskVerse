@@ -4,10 +4,10 @@ function model(id,name,category,directory,targetSize,categoryId='generic',rotati
  return {id,name,category,path:`/models/${directory}/base_basic_pbr.glb`,options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{})}};
 }
 function lenovo(id,name,productType,targetSize,rotationDeg){
- const monitor=productType==='显示器';
+ const categoryId=productType==='显示器'?'monitor':productType==='鼠标'?'mouse':'generic';
  return {
   id:`lenovo-${id}`,name,category:'联想专区',productType,path:`/models/05-联想/${id}.glb`,
-  options:{name,targetSize,categoryId:monitor?'monitor':'generic',...(rotationDeg?{rotationDeg}:{})}
+  options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{})}
  };
 }
 export const MODEL_ASSETS=[
@@ -31,6 +31,11 @@ export const MODEL_ASSETS=[
  lenovo('yoga-air-14-ultra-aura-2026','YOGA Air 14 Ultra Aura 2026','笔记本',32),
  lenovo('yoga-pro-16-aura','YOGA Pro 16 Aura','笔记本',36),
  lenovo('xiaoxin-air14','联想小新 Air 14','笔记本',32),
+ lenovo('legion-m6xs','拯救者 M6XS 无线游戏鼠标','鼠标',12,[-90,0,0]),
+ lenovo('thinkpad-bluetooth-silent-mouse','ThinkPad Bluetooth Silent Mouse','鼠标',11,[90,0,0]),
+ lenovo('yoga-bluetooth-silent-mouse','YOGA 蓝牙静音鼠标','鼠标',11),
+ lenovo('xiaoxin-m600','小新 M600 人体工学垂直鼠标','鼠标',12),
+ lenovo('xiaoxin-m1','小新 M1 轻音鼠标','鼠标',11),
  model('keyboard-pbr','键盘','数码外设','02-数码外设/键盘',32,'keyboard',[-90,0,0]),
  {id:'monitor',name:'显示器',category:'数码外设',path:'/assets/monitor-real.glb',previewDirection:[-1,.6,-1.2],previewExposure:.65,options:{name:'显示器',targetSize:53.9,dimensions:[53.9,40.7,16.3],calibrated:false,categoryId:'monitor',icon:'monitor',monitorVideo:true}},
  model('headphones-pbr','耳机','数码外设','02-数码外设/耳机',22),

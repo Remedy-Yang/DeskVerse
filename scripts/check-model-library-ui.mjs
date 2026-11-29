@@ -104,6 +104,28 @@ try{
  await importedCount(1);
  assert.deepEqual(await page.evaluate(()=>window.deskverse.getState().objects[0].dimensionsCm),expected[2]);
  assert.deepEqual(lenovoRequests,[laptopPath]);
+ await search.fill('');
+ await sponsor.getByRole('button',{name:/鼠标/}).first().press('Enter');
+ const mice=sponsor.locator('[data-asset-id]:visible');
+ const mouseIds=['legion-m6xs','thinkpad-bluetooth-silent-mouse','yoga-bluetooth-silent-mouse','xiaoxin-m600','xiaoxin-m1'];
+ assert.deepEqual(await mice.evaluateAll(items=>items.map(item=>item.dataset.assetId)),mouseIds.map(id=>`lenovo-${id}`));
+ for(const id of mouseIds){
+  const card=sponsor.locator(`[data-asset-id="lenovo-${id}"]`);
+  await card.scrollIntoViewIfNeeded();
+  await card.getByRole('img').waitFor({state:'visible'});
+  await card.getByRole('button',{name:/添加/}).click();
+  const path=`/models/05-联想/${id}.glb`;
+  await importedCount(2);
+  const placed=await page.evaluate(path=>window.deskverse.getState().objects.find(object=>object.sourceFile===path),path);
+  assert.ok(placed?.dimensionsCm.every(length=>Number.isFinite(length)&&length>0),id);
+  assert.ok(placed.dimensionsCm[2]>placed.dimensionsCm[1],`${id} 应按底面摆放`);
+  assert.ok(Math.abs(placed.worldBoundsCm.min[1]-placed.surfaceY)<1e-4,id);
+  const [x,y,z]=placed.position;
+  await page.evaluate(({id,position})=>window.deskverse.setTransform(id,{position}),{id:placed.id,position:[x+5,y,z]});
+  assert.ok(Math.abs(await page.evaluate(id=>window.deskverse.getState().objects.find(object=>object.id===id).position[0],placed.id)-(x+5))<1e-4,id);
+  await page.locator('#undo').click();await page.locator('#undo').click();await importedCount(1);
+ }
+ assert.deepEqual(lenovoRequests.slice(1),mouseIds.map(id=>`/models/05-联想/${id}.glb`));
  assert.deepEqual(errors,[]);
- console.log('Model library UI passed: keyboard focus with zero results, model aliases, corrected laptop placement and same-name custom layout restoration.');
+ console.log('Model library UI passed: keyboard filters, model aliases, corrected laptop placement, custom layout restoration and all five Lenovo mouse models.');
 }finally{await browser.close();}
