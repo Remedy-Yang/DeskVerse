@@ -12,11 +12,38 @@ try{
  const canvas=page.locator('#viewport canvas');
  const search=page.getByRole('searchbox',{name:'搜索模型或型号'});
  await search.fill('小新 M1');
- const preview=page.locator('[data-asset-id="lenovo-xiaoxin-m1"]').getByRole('img');
- await preview.dragTo(canvas);
+ const card=page.locator('[data-asset-id="lenovo-xiaoxin-m1"]');
+ const preview=card.locator('.model-library-preview'),thumbnail=card.getByRole('img');
+ await preview.scrollIntoViewIfNeeded();
+ await thumbnail.waitFor({state:'visible'});
+ assert.match(await thumbnail.getAttribute('src'),/\.webp$/);
  const source='/models/05-联想/xiaoxin-m1.glb';
+ const modelResponse=page.waitForResponse(response=>decodeURIComponent(new URL(response.url()).pathname)===source);
+ await preview.dragTo(canvas);
+ assert.ok((await modelResponse).ok());
  const waitForAdded=target=>page.waitForFunction(({source,count})=>document.getElementById('loading').hidden&&window.deskverse.getState().objects.filter(item=>item.sourceFile===source).length===count,{source,count:target},{timeout:4000});
  await waitForAdded(1);
+ await page.locator('#undo').click();
+ await waitForCount(3);
+
+ const imageDrag=await thumbnail.evaluateHandle(async image=>{
+  const photo=await (await fetch(image.currentSrc)).blob();
+  const transfer=new DataTransfer();
+  const file=new File([photo],'thumbnail.webp',{type:'image/webp'});
+  transfer.items.add(file);
+  transfer.setData('text/uri-list',image.currentSrc);
+  image.dispatchEvent(new DragEvent('dragstart',{dataTransfer:transfer,bubbles:true,cancelable:true}));
+  const initialFiles=transfer.files.length,initialImageUrl=transfer.getData('text/uri-list');
+  transfer.items.add(file);
+  return {transfer,initialFiles,initialImageUrl};
+ });
+ assert.deepEqual(await imageDrag.evaluate(({initialFiles,initialImageUrl})=>[initialFiles,initialImageUrl]),[0,'']);
+ const mixedTransfer=await imageDrag.getProperty('transfer');
+ await canvas.dispatchEvent('dragenter',{dataTransfer:mixedTransfer});
+ assert.ok(await page.locator('#drop-overlay').isHidden());
+ await canvas.dispatchEvent('drop',{dataTransfer:mixedTransfer});
+ await waitForAdded(1);
+ assert.match(await page.locator('#toast').textContent(),/^已添加 /);
  await page.locator('#undo').click();
  await waitForCount(3);
 
@@ -46,7 +73,7 @@ try{
  await waitForCount(5);
  assert.ok(await page.evaluate(()=>window.deskverse.getState().objects.some(item=>item.sourceFile==='dragged-lamp.glb')));
  assert.equal(await page.locator('#drop-overlay').isHidden(),true);
- await page.locator('[data-asset-id="lenovo-xiaoxin-m1"]').getByRole('button',{name:/添加/}).click();
+ await card.getByRole('button',{name:/添加/}).click();
  await waitForAdded(2);
  await page.setViewportSize({width:1024,height:900});
  if(!await page.locator('#assets-dock').isVisible())await page.locator('#toggle-assets').click();
@@ -55,5 +82,5 @@ try{
  await preview.dragTo(canvas,{targetPosition:{x:Math.round(bounds.width*.7),y:Math.round(bounds.height*.55)}});
  await waitForAdded(3);
  assert.deepEqual(errors,[]);
- console.log('Asset dragging UI passed: 3D viewport (wide and narrow), undo, 2D plan, foreign drag rejection, local GLB file drop, and click to add.');
+ console.log('Asset dragging UI passed: WebP preview loads its GLB, mixed image payload is ignored, 3D and 2D drop, undo, click to add, and local GLB import.');
 }finally{await browser.close();}
