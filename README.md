@@ -68,7 +68,7 @@ DeskVerse Studio 是一款在浏览器中运行的三维桌搭工作台。导入
 
 1. **配置密钥。** 在「照片生成 GLB」→「配置自己的 Rodin API Key」粘贴密钥，点击「本次启用」。密钥仅保存在本机服务进程内存，重启后失效。长期使用可运行 `python3 scripts/configure-rodin.py`（Windows 用 `py`）写入被 Git 忽略的 `.env`，或设置 `RODIN_API_KEY` 后重启服务。`scripts/check-rodin.py` 可查询密钥状态和余额，不上传照片或创建任务。
 2. **提交照片。** 同一次任务选择同一物品的 1–5 张 PNG、JPG 或 WebP，单张不超过 20 MiB，合计不超过 40 MiB。模型就绪后可放入场景或下载原始 GLB。
-3. **找回任务。** 刷新后页面不会恢复任务列表。重新选中内容和顺序相同的照片，点击「查找本机任务」，无需上传到 Rodin 或付费。任务记录和下载的 GLB 保存在 `.deskverse/`。继续推进在途任务需运行本机代理并启用提交时使用的 Rodin 密钥；已下载的 GLB 不需要原密钥。提交结果不明时，请先到 Rodin 控制台核对，页面不会自动重发。
+3. **找回任务。** 刷新后页面不会恢复任务列表。重新选中内容和顺序相同的照片，点击「查找本机任务」，无需上传到 Rodin 或付费。任务记录和下载的 GLB 保存在 `.deskverse/`。推进在途任务需启动本机代理：有密钥指纹的任务需要提交时使用的 Rodin 密钥，旧任务若无指纹则使用当前配置的密钥。已下载的 GLB 不需要原密钥。提交结果不明时，请先到 Rodin 控制台核对，页面不会自动重发。
 
 <details>
 <summary>Rodin 本机接口</summary>
@@ -78,7 +78,7 @@ DeskVerse Studio 是一款在浏览器中运行的三维桌搭工作台。导入
 | 接口 | 用途 |
 | --- | --- |
 | `POST /api/generation/config` | 接收 `{apiKey}` 以启用本次密钥，仅返回配置状态，不回传密钥。 |
-| `POST /api/generation/jobs` | 传入 `{id, name, images}`，`id` 为 UUID，`images` 为 Base64 字符串数组，不带 data URL 前缀。新建任务需传 `confirmed: true` 并配置可用密钥。仅查找本机任务时传 `reuseOnly: true`，无需 `confirmed`，无匹配返回 `404`。 |
+| `POST /api/generation/jobs` | 传入 `{id, name, images}`。`id` 必须是小写、带连字符的标准 UUID 字符串；`images` 是不带 data URL 前缀的 Base64 字符串数组。新建任务需传 `confirmed: true` 并配置可用密钥。仅查找本机任务时传 `reuseOnly: true`，无需 `confirmed`，无匹配返回 `404`。 |
 | `GET /api/generation/jobs/<id>` | 查询任务状态；`imageCount` 为照片数，已就绪时返回可用于下载 GLB 的 `modelUrl`。 |
 
 </details>
