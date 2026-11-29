@@ -142,6 +142,7 @@ async function prepareMedia(media, signal) {
 function createPlayer(updateScreen, onChange, onFrame, initial) {
   let current = null;
   let pending = null;
+  let pendingSeek = null;
   let active = false;
   let error = '';
   let wantsPlayback = true;
@@ -169,7 +170,7 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
 
   async function play() {
     const video = current?.video;
-    if (!active || !wantsPlayback || !video?.paused || video.error) return;
+    if (!active || !wantsPlayback || pendingSeek?.restoring || !video?.paused || video.error) return;
     try {
       await video.play();
     } catch {
@@ -181,6 +182,8 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
   }
 
   function show(next, playback) {
+    pendingSeek?.controller.abort();
+    pendingSeek = null;
     const previous = current;
     current = next;
     error = '';
@@ -191,11 +194,10 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
     if (!video) return;
     wantsPlayback = playback?.wantsPlayback ?? true;
     if (playback) {
-      video.currentTime = playback.time;
       video.muted = playback.muted;
     }
     next.workspacePauses = 0;
-    for (const event of ['playing', 'pause', 'timeupdate', 'volumechange', 'error', 'seeked', 'ended']) {
+    for (const event of ['playing', 'pause', 'timeupdate', 'volumechange', 'error', 'seeked', 'ended', 'durationchange']) {
       video.addEventListener(event, () => {
         if (current !== next) return;
         if (event === 'playing' && active && !video.paused) {
@@ -208,13 +210,14 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
           wantsPlayback = false;
           error = '视频播放失败，请重新选择视频或切换屏幕内容。';
         }
-        if (active && event !== 'timeupdate' && event !== 'volumechange') {
+        if (active && event !== 'timeupdate' && event !== 'volumechange' && event !== 'durationchange') {
           if (typeof video.requestVideoFrameCallback !== 'function') watchVideoFrames();
           onFrame();
         }
         notify();
       });
     }
+    if (playback?.time > 0) seek(playback.time, true);
     void play();
   }
 
@@ -247,6 +250,69 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
     }
   }
 
+  async function prepareDemoSeek(previous, request) {
+    const {signal} = request.controller;
+    const next = {...previous.source, source: previous.source};
+    const timeout = setTimeout(() => request.controller.abort(), 30000);
+    try {
+      // 无 Range 的服务也能渐进播放。只有需要跳到不可达位置时才下载完整文件。
+      const response = await fetch(next.src, {signal});
+      if (!response.ok) throw new Error();
+      const blob = await response.blob();
+      if (signal.aborted) return;
+      next.src = URL.createObjectURL(blob);
+      next.objectUrl = true;
+      await prepareMedia(next, signal);
+      if (signal.aborted) return;
+      const playback = {time: request.time, muted: previous.video.muted, wantsPlayback};
+      pendingSeek = null;
+      show(next, playback);
+    } catch {
+      if (pendingSeek === request) {
+        if (request.restoring) wantsPlayback = false;
+        error = '无法跳转演示视频，请重试。';
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (current !== next) releaseMedia(next);
+      if (pendingSeek === request) pendingSeek = null;
+      notify();
+    }
+  }
+
+  function seek(time, restoring = false) {
+    const video = current?.video;
+    if (!video || video.error || !Number.isFinite(time) || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    time = Math.min(time, video.duration);
+    if (current.source === defaultClip && !current.objectUrl && time > 0) {
+      const ranges = video.seekable;
+      let canSeek = false;
+      for (let i = 0; i < ranges.length; i++) {
+        if (time >= ranges.start(i) && time <= ranges.end(i)) {canSeek = true; break;}
+      }
+      if (!canSeek) {
+        if (pendingSeek) {
+          pendingSeek.time = time;
+          notify();
+          return;
+        }
+        error = '';
+        pendingSeek = {time, restoring, controller: new AbortController()};
+        void prepareDemoSeek(current, pendingSeek);
+        notify();
+        return;
+      }
+    }
+    const resume = pendingSeek?.restoring;
+    const hadPendingSeek = !!pendingSeek;
+    pendingSeek?.controller.abort();
+    pendingSeek = null;
+    if (hadPendingSeek) error = '';
+    if (video.currentTime !== time) video.currentTime = time;
+    if (resume) void play();
+    notify();
+  }
+
   return {
     setActive(value) {
       active = value;
@@ -268,13 +334,15 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
     },
     copyState() {
       if (!current) return seed;
-      return {source: current.source ?? wallpaper, time: current.video?.currentTime ?? 0,
+      return {source: current.source ?? wallpaper, time: pendingSeek?.time ?? current.video?.currentTime ?? 0,
         muted: current.video?.muted ?? true, wantsPlayback};
     },
     dispose() {
       active = false;
       watchVideoFrames();
       pending?.abort();
+      pendingSeek?.controller.abort();
+      pendingSeek = null;
       const previous = current;
       current = null;
       releaseMedia(previous);
@@ -284,6 +352,8 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
       return {
         kind: current?.kind, name: current?.name || defaultClip.name,
         time: video?.currentTime ?? 0, playing: !!video && !video.error && !video.paused,
+        seekTarget: pendingSeek?.time,
+        duration: Number.isFinite(video?.duration) ? video.duration : 0,
         muted: video?.muted ?? true, isDemo: current?.source === defaultClip,
         failed: !!video?.error, loading: !!pending, error,
       };
@@ -297,6 +367,7 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
       else video.pause();
       notify();
     },
+    seek,
     toggleSound() {
       const video = current?.video;
       if (!video || video.error) return;
@@ -371,9 +442,26 @@ export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame,
   };
 }
 
+function formatClock(time, tenths = false) {
+  const seconds = Math.floor(time);
+  const minutes = Math.floor(seconds / 60);
+  const pad = value => String(value).padStart(2, '0');
+  const fraction = tenths ? `.${Math.floor(time * 10) % 10}` : '';
+  return `${minutes >= 60 ? `${Math.floor(minutes / 60)}:` : ''}${pad(minutes % 60)}:${pad(seconds % 60)}${fraction}`;
+}
+
+function syncPlayerButton(button, alternate, label) {
+  if (button.title === label) return;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.firstElementChild.hidden = alternate;
+  button.lastElementChild.hidden = !alternate;
+}
+
 export function bindMonitorVideoPanel() {
   const $ = id => document.getElementById(id);
   const panel = $('monitor-video');
+  const controls = $('monitor-video-player');
   const toggle = $('monitor-video-toggle');
   const sound = $('monitor-video-sound');
   const chooseVideo = $('monitor-video-choose');
@@ -384,6 +472,8 @@ export function bindMonitorVideoPanel() {
   const photoFile = $('monitor-photo-file');
   const label = $('monitor-video-name');
   const time = $('monitor-video-time');
+  const duration = $('monitor-video-duration');
+  const progress = $('monitor-video-progress');
   const status = $('monitor-video-status');
   let selected;
 
@@ -400,6 +490,9 @@ export function bindMonitorVideoPanel() {
   bindPicker(choosePhoto, photoFile, 'photo');
   toggle.addEventListener('click', () => selected?.toggle());
   sound.addEventListener('click', () => selected?.toggleSound());
+  const seekFromProgress = () => selected?.seek(progress.valueAsNumber);
+  progress.addEventListener('input', seekFromProgress);
+  progress.addEventListener('change', seekFromProgress);
   wallpaperButton.addEventListener('click', () => selected?.showWallpaper());
   demo.addEventListener('click', () => selected?.showDemo());
 
@@ -410,21 +503,33 @@ export function bindMonitorVideoPanel() {
       if (!player) return;
       const state = player.state;
       const hasVideo = state.kind === 'video';
-      const seconds = Math.floor(state.time);
-      const clock = `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
       if (label.textContent !== state.name) label.textContent = state.name;
-      if (time.textContent !== clock) time.textContent = clock;
-      time.hidden = !hasVideo;
-      toggle.hidden = sound.hidden = !hasVideo;
-      const toggleText = state.playing ? '暂停' : '播放';
-      const soundText = state.muted ? '开启声音' : '静音';
-      if (toggle.textContent !== toggleText) toggle.textContent = toggleText;
-      if (sound.textContent !== soundText) sound.textContent = soundText;
+      controls.hidden = !hasVideo;
+      if (hasVideo) {
+        const canSeek = state.duration > 0 && !state.failed;
+        const step = Number(progress.step);
+        const max = canSeek ? Math.ceil(state.duration / step) * step : 0;
+        if (Number(progress.max) !== max) progress.max = max;
+        progress.disabled = !canSeek;
+        // 不让播放时钟挪动正在拖动的滑块。
+        const dragging = canSeek && progress.matches(':active');
+        if (!dragging) progress.valueAsNumber = canSeek ? state.seekTarget ?? state.time : 0;
+        const target = canSeek ? Math.min(progress.valueAsNumber, state.duration) : 0;
+        const clock = formatClock(state.time);
+        const total = state.duration > 0 ? formatClock(state.duration) : '--:--';
+        if (time.textContent !== clock) time.textContent = clock;
+        if (duration.textContent !== total) duration.textContent = total;
+        const valueText = `${formatClock(target, true)} / ${total}`;
+        if (progress.getAttribute('aria-valuetext') !== valueText) progress.setAttribute('aria-valuetext', valueText);
+        progress.style.setProperty('--video-progress', `${canSeek ? target / state.duration * 100 : 0}%`);
+        syncPlayerButton(toggle, state.playing, state.playing ? '暂停' : '播放');
+        syncPlayerButton(sound, !state.muted, state.muted ? '开启声音' : '静音');
+      }
       toggle.disabled = sound.disabled = state.failed;
       chooseVideo.disabled = choosePhoto.disabled = demo.disabled = state.loading;
       wallpaperButton.disabled = state.loading || state.kind === 'wallpaper';
       demo.hidden = state.isDemo && !state.failed;
-      const message = state.error || (state.loading ? '正在载入屏幕内容…' : '');
+      const message = state.error || (state.loading ? '正在载入屏幕内容…' : state.seekTarget !== undefined ? '正在定位视频…' : '');
       if (status.textContent !== message) status.textContent = message;
       status.hidden = !message;
     },

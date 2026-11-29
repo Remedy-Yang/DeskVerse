@@ -23,7 +23,7 @@ try{
  // 固定演示视频帧，避免视频动画干扰家具静止画面的像素对比。
  const monitor=initial.objects.find(o=>o.sourceFile==='monitor_demo.glb');
  await page.evaluate(id=>window.deskverse.select(id),monitor.id);
- const playback=page.locator('#monitor-video-toggle').filter({hasText:/^暂停$/});
+ const playback=page.getByRole('button',{name:'暂停',exact:true});
  await playback.click();
  const rightDrawer=initial.drawers.find(drawer=>drawer.id==='right-drawer-1'),inside=rightDrawer.interiorCm,blockingPosition=[(inside.min[0]+inside.max[0])/2,chair.position[1],(inside.min[2]+inside.max[2])/2];
  await page.evaluate(({id,position})=>window.deskverse.setTransform(id,{position}),{id:chair.id,position:blockingPosition});

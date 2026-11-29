@@ -57,6 +57,10 @@ const iconPaths={
  trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/>',
  lamp:'<path d="m12 3-8 9h16zM12 12v8m-5 1h10"/>',
+ play:'<path d="m8 5 12 7-12 7z" fill="currentColor"/>',
+ pause:'<path d="M9 5v14m6-14v14" stroke-width="3"/>',
+ muted:'<path d="M3 9h4l5-4v14l-5-4H3zm13 0 5 6m0-6-5 6"/>',
+ sound:'<path d="M3 9h4l5-4v14l-5-4H3zm12 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>',
  monitor:'<rect x="2" y="3" width="20" height="14" rx="1"/><path d="M12 17v4M7 21h10"/>'
 };
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+(iconPaths[name]||iconPaths.cube)+'</svg>';}

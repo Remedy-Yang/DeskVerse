@@ -77,11 +77,17 @@
     <div id="inspector" hidden>
       <div class="selected-card"><span class="selected-icon" data-icon="cube"></span><div><strong id="selected-name"></strong><span id="selected-meta"></span></div><span class="selected-dot"></span></div>
       <section id="monitor-video" class="property-section monitor-video" aria-labelledby="monitor-video-heading" hidden>
-        <div class="property-heading"><h3 id="monitor-video-heading">显示器屏幕</h3><span id="monitor-video-time" aria-label="播放进度">00:00</span></div>
+        <div class="property-heading"><h3 id="monitor-video-heading">显示器屏幕</h3></div>
         <p id="monitor-video-name" class="monitor-video-name">DeskVerse 演示片</p>
+        <div id="monitor-video-player" class="monitor-video-player" role="group" aria-label="视频控制" hidden>
+          <button type="button" class="button subtle" id="monitor-video-toggle" aria-label="播放" title="播放"><span data-icon="play"></span><span data-icon="pause" hidden></span></button>
+          <div class="monitor-video-timeline">
+            <input id="monitor-video-progress" class="monitor-video-progress" type="range" min="0" max="0" step="0.1" value="0" aria-label="播放进度" disabled>
+            <div class="monitor-video-clock"><span id="monitor-video-time">00:00</span><span id="monitor-video-duration">--:--</span></div>
+          </div>
+          <button type="button" class="button subtle" id="monitor-video-sound" aria-label="开启声音" title="开启声音"><span data-icon="muted"></span><span data-icon="sound" hidden></span></button>
+        </div>
         <div class="monitor-video-actions">
-          <button type="button" class="button subtle" id="monitor-video-toggle" hidden>播放</button>
-          <button type="button" class="button subtle" id="monitor-video-sound" hidden>开启声音</button>
           <button type="button" class="button subtle" id="monitor-video-choose">选择视频</button>
           <button type="button" class="button subtle" id="monitor-photo-choose">选择照片</button>
           <button type="button" class="button subtle" id="monitor-wallpaper">默认壁纸</button>
