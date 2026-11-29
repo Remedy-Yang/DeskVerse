@@ -130,3 +130,32 @@ test('Restoring a photo estimate rebinds its original category and reference cho
  assert.equal(record.referenceSizeIndex,0);
  assert.equal(record.activeSizeVariantId,null);
 });
+
+function meshRecord(vertices,orientation){
+ const geometry=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+ const reference=prepareReferenceModel(new T.Mesh(geometry));
+ if(orientation)reference.orientationRoot.quaternion.copy(orientation);
+ return {...reference,...normalizeModel(reference.model,60),calibrated:false,referenceSizeIndex:null,activeSizeVariantId:null};
+}
+
+test('An obliquely imported tetrahedron uses exact bounds after a quarter turn',()=>{
+ const record=meshRecord([0,0,0,2,0,0,0,2,0,0,0,1],turn('z',45));
+ setDimensions(record,[24,20,6]);record.calibrated=true;record.importSize=captureImportSize(record);
+ rotateRecord(record,'x');record.root.scale.setScalar(7);record.calibrated=false;
+ assert.equal(restoreImportSize(record),true);
+ nearArray(getDimensions(record).toArray(),[24,6,20]);
+ record.root.updateMatrixWorld(true);
+ nearArray(new T.Box3().setFromObject(record.root,true).getSize(new T.Vector3()).toArray(),[24,6,20]);
+ assert.equal(record.calibrated,true);
+});
+
+test('An oblique planar model restores its true calibrated extent when a solution exists',()=>{
+ const record=meshRecord([0,0,0,2,2,0,0,0,3,2,2,3]);
+ record.root.scale.set(3,2,4);record.importSize=captureImportSize(record);
+ setModelOrientation(record,turn('z',T.MathUtils.radToDeg(Math.atan2(3,4))));
+ const before=pose(record);record.root.scale.setScalar(1);
+ assert.equal(restoreImportSize(record),true);
+ nearArray(record.root.scale.toArray(),[6,17/7,4]);
+ nearArray(getDimensions(record).toArray(),[2.4,6.8,12]);
+ assert.deepEqual(pose(record),before);
+});

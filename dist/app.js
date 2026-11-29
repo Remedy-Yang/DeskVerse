@@ -196,11 +196,12 @@ function syncSeatHeight(){const estimate=estimateSeatHeight(Number($('person-hei
 function setViewDistance(distance){const next=THREE.MathUtils.clamp(Number(distance)||300,50,600);if(projection==='top'){topCamera.zoom=300/next;topCamera.updateProjectionMatrix();syncDistanceControl(next);return;}if(seatViewActive){const t=table();const box=t?boundsOf(t.root):new THREE.Box3(new THREE.Vector3(-70,0,-37.5),new THREE.Vector3(70,0,37.5));const floorY=t?box.min.y:-38.9;const eyeY=floorY+chairHeight+personHeight*.48;const targetY=box.getCenter(new THREE.Vector3()).y;const vertical=Math.abs(eyeY-targetY);const horizontal=Math.sqrt(Math.max(1,next*next-vertical*vertical));seatDistance=THREE.MathUtils.clamp(horizontal-box.getSize(new THREE.Vector3()).z/2,25,500);setSeatView(seatDistance);return;}let dir=camera.position.clone().sub(controls.target);if(dir.lengthSq()<1e-6)dir.set(1,.7,1).normalize();dir.normalize();controls.target.copy(experienceTarget());camera.position.copy(controls.target).addScaledVector(dir,next);setSeatViewActive(false);controls.update();syncDistanceControl(next);}
 function setSeatView(distance=seatDistance){
  if(planDrag||activeDrag||transform.dragging)return;
- if(projection!=='perspective')setProjection('perspective');
  if(!seatViewActive){
-  const damping=controls.enableDamping;
-  controls.enableDamping=false;controls.update();
-  orbitBeforeSeat={position:camera.position.clone(),target:controls.target.clone(),near:camera.near,far:camera.far,fov:camera.fov,damping};
+  const damping=perspectiveControls.enableDamping;
+  const previousOrbit={position:perspectiveCamera.position.clone(),target:perspectiveControls.target.clone(),near:perspectiveCamera.near,far:perspectiveCamera.far,fov:perspectiveCamera.fov,damping};
+  perspectiveControls.enableDamping=false;perspectiveControls.update();
+  if(projection!=='perspective')setProjection('perspective');
+  orbitBeforeSeat=previousOrbit;
  }
  seatDistance=THREE.MathUtils.clamp(Number(distance)||45,25,500);
  syncSeatHeight();
@@ -611,6 +612,7 @@ $('file-input').onchange=async e=>{await importFiles(e.target.files);e.target.va
 let dragDepth=0;document.addEventListener('dragenter',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();dragDepth++;$('drop-overlay').hidden=false;}});document.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});document.addEventListener('dragleave',e=>{if(e.dataTransfer?.types.includes('Files')){dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('drop-overlay').hidden=true;}});document.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('drop-overlay').hidden=true;if(e.dataTransfer?.files.length)importFiles(e.dataTransfer.files);});
 $('load-real').onclick=loadRealScene;$('load-demo').onclick=loadDemo;$('seat-view').onclick=()=>{if(seatViewActive){setSeatViewActive(false);return;}setSeatView();};$('seat-distance-range').oninput=e=>setSeatView(Number(e.target.value));for(const button of document.querySelectorAll('[data-seat-distance]'))button.onclick=()=>setSeatView(Number(button.dataset.seatDistance));$('chair-height-range').oninput=e=>{personHeight=THREE.MathUtils.clamp(Number($('person-height').value)||170,120,220);chairHeightRatio=(Number(e.target.value)-2)/personHeight;setSeatView(seatDistance);};$('person-height').onchange=()=>setSeatView(seatDistance);
 $('grid-toggle').onchange=event=>{floorGrid.visible=originMark.visible=event.target.checked;requestRender();};
+$('restore-view').onclick=home;
 $('lighting-preset').onchange=event=>{lightingPresetId=event.target.value;applyLighting();};$('lighting-intensity').oninput=event=>{lightingIntensity=THREE.MathUtils.clamp(Number(event.target.value)/100,.5,1.5);applyLighting();};$('lighting-warmth').oninput=event=>{lightingWarmth=THREE.MathUtils.clamp(Number(event.target.value),-100,100);applyLighting();};
 $('view-distance-range').oninput=e=>setViewDistance(Number(e.target.value));
 for(const button of document.querySelectorAll('[data-distance]'))button.onclick=()=>setViewDistance(Number(button.dataset.distance));

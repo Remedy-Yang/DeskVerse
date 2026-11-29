@@ -91,8 +91,10 @@ try{
  console.log('Narrow resize and tablet camera controls passed.');
 
  // 去向与右键平移互不干扰，退出坐姿恢复原三维构图。
- await page.setViewportSize({width:1440,height:850});const orbit=(await state()).view;
- await optics.click();await seat.click();await optics.click();const eye=(await state()).view;
+ await page.setViewportSize({width:1440,height:850});await optics.click();
+ await seat.evaluate(button=>button.addEventListener('click',()=>{window.qaOrbit=window.deskverse.getState().view;},{capture:true,once:true}));
+ await drag(685,420,38,12,'middle');await seat.click();
+ const orbit=await page.evaluate(()=>window.qaOrbit);await optics.click();const eye=(await state()).view;
  await drag(685,420,330,0);const turned=(await state()).view;
  same(turned.position,eye.position);assert.notDeepEqual(turned.target,eye.target);
  await drag(685,420,42,15,'right');const panned=(await state()).view;
@@ -148,6 +150,14 @@ try{
  mobile.setDefaultTimeout(8000);
  mobile.on('pageerror',error=>errors.push(error.message));await intercept(mobile);
  await mobile.goto(url,{waitUntil:'domcontentloaded'});await sceneReady(mobile);await mobile.locator('#toggle-inspector').click();
+ await mobile.locator('#toggle-assets').click();
+ await mobile.setViewportSize({width:600,height:844});
+ await mobile.locator('.view-distance summary').click();
+ await mobile.locator('#restore-view').tap();
+ const restoredView=await mobile.evaluate(()=>window.deskverse.getState().view);
+ same(restoredView.position,[174,145,196]);same(restoredView.target,[0,2,0]);
+ await mobile.locator('.view-distance summary').click();await mobile.locator('#toggle-inspector').click();
+ await mobile.setViewportSize({width:390,height:844});
  const touch=await mobile.context().newCDPSession(mobile);
  async function swipe(x,y,dx,dy){
   await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});

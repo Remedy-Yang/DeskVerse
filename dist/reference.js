@@ -69,10 +69,18 @@ export function prepareReferenceModel(model,{category='generic',name='',automati
  return {model:group,referenceData:data,orientationRoot:group,categoryId};
 }
 export function setModelOrientation(record,quaternion){
- if(!record.orientationRoot||!record.referenceData)return false;
- record.orientationRoot.quaternion.copy(quaternion);
- const box=record.referenceData.box.clone().applyMatrix4(new T.Matrix4().makeRotationFromQuaternion(quaternion)),center=box.getCenter(new T.Vector3());
- record.baseSize.copy(box.getSize(new T.Vector3()));record.root.children[0].position.set(-center.x,-box.min.y,-center.z);record.root.updateWorldMatrix(true,true);return true;
+ const orientation=record.orientationRoot;
+ if(!orientation||!record.referenceData)return false;
+ if(orientation.quaternion.equals(quaternion))return true;
+ orientation.quaternion.copy(quaternion);
+ const content=orientation.parent;
+ // 用未缩放的内容坐标实测；旋转旧包围盒会放大斜置的非盒状模型。
+ content.matrixWorld.identity();
+ try{
+  const box=new T.Box3().setFromObject(orientation,true),center=box.getCenter(new T.Vector3());
+  box.getSize(record.baseSize);content.position.set(-center.x,-box.min.y,-center.z);
+ }finally{record.root.updateWorldMatrix(true,true);}
+ return true;
 }
 function reorientRecord(record,next,{preserveSize=true}={}){
  if(!record.orientationRoot)return false;

@@ -308,6 +308,7 @@ input[type="range"]:disabled { cursor: not-allowed; }
   cursor: pointer;
 }
 .floor-grid-control input { margin: 0; accent-color: var(--accent); }
+.optics-content #restore-view { min-height: 30px; margin-bottom: 10px; border-radius: 8px; }
 .distance-heading {
   display: flex;
   align-items: center;
@@ -917,6 +918,10 @@ button:disabled, input:disabled, select:disabled { opacity: .5; }
   .surface-readout, body.is-focused .surface-readout { top: calc(max(12px, env(safe-area-inset-top)) + 221px); }
   .loading { top: 410px; }
   .fatal, .drop-overlay, body.is-focused .fatal, body.is-focused .drop-overlay { top: calc(max(12px, env(safe-area-inset-top)) + 108px); }
+}
+@media (580px <= width <= 600px) {
+  body[data-open-panel="assets"] .left-panel { max-width: calc(100vw - 260px); }
+  body[data-open-panel="assets"] :is(.projection-switch, .view-distance) { visibility: visible; }
 }
 @media (max-width: 359px) {
   .brand-icon { display: none; }
