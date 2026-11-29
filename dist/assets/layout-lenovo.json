@@ -12,14 +12,14 @@
     "mode": "perspective",
     "cameraType": "PerspectiveCamera",
     "position": [
-      -17.434126486089234,
-      33.60031929680484,
-      70.61015187048493
+      -17.815301813892475,
+      27.95815139973003,
+      76.56159921537436
     ],
     "target": [
-      1.5014951181819431,
-      30.157429201868695,
-      35.52530199592697
+      15.790918882125121,
+      25.472602851135335,
+      1.3640527297988185
     ],
     "zoom": 1
   },
@@ -665,32 +665,6 @@
         "selected": false
       },
       {
-        "id": "8d1c0d49-ae8a-4c76-81de-b2997119b9c0",
-        "name": "ThinkVision T27QD-40",
-        "polygon": [
-          [
-            49.27632108334366,
-            -54.78496006129157
-          ],
-          [
-            63.14244899271739,
-            -68.60504296669984
-          ],
-          [
-            106.20416764216428,
-            -25.399853614541257
-          ],
-          [
-            92.33803973279055,
-            -11.57977070913298
-          ]
-        ],
-        "minY": -1.4210854715202004e-14,
-        "maxY": 48.85181872472132,
-        "scope": "desktop",
-        "selected": false
-      },
-      {
         "id": "158128f1-268b-44d4-a4d7-06a8ba6f1349",
         "name": "YOGA 蓝牙静音鼠标",
         "polygon": [
@@ -717,32 +691,6 @@
         "selected": false
       },
       {
-        "id": "8a8f0633-5a90-4cac-b4b3-bbaef00b7e4d",
-        "name": "Legion R27qe",
-        "polygon": [
-          [
-            -10.593816497719683,
-            -74.22722576273259
-          ],
-          [
-            50.40618350228032,
-            -74.22722576273259
-          ],
-          [
-            50.40618350228032,
-            -45.25803198829294
-          ],
-          [
-            -10.593816497719683,
-            -45.25803198829294
-          ]
-        ],
-        "minY": 0,
-        "maxY": 48.24730712923104,
-        "scope": "desktop",
-        "selected": false
-      },
-      {
         "id": "4c19a70c-8c98-42e8-a504-f23560036826",
         "name": "拯救者 Y7000P 2026（版本 1）",
         "polygon": [
@@ -765,6 +713,58 @@
         ],
         "minY": 0,
         "maxY": 24.356696896434496,
+        "scope": "desktop",
+        "selected": false
+      },
+      {
+        "id": "796da10a-44a0-4864-8235-12aea7cefdf9",
+        "name": "Legion Pro 32UD-10",
+        "polygon": [
+          [
+            45.362689699679535,
+            -54.72249308641482
+          ],
+          [
+            57.960166087207,
+            -70.2564426378228
+          ],
+          [
+            105.33871221900131,
+            -31.834139655864035
+          ],
+          [
+            92.74123583147384,
+            -16.30019010445606
+          ]
+        ],
+        "minY": -1.4210854715202004e-14,
+        "maxY": 45.99999999999999,
+        "scope": "desktop",
+        "selected": false
+      },
+      {
+        "id": "2445b12c-73d9-4157-bc88-7941a7940245",
+        "name": "ThinkVision T27QD-40",
+        "polygon": [
+          [
+            -12.696049705846036,
+            -68.64471842534653
+          ],
+          [
+            48.303950294153964,
+            -68.64471842534653
+          ],
+          [
+            48.303950294153964,
+            -49.067583938617595
+          ],
+          [
+            -12.696049705846036,
+            -49.067583938617595
+          ]
+        ],
+        "minY": -1.4210854715202004e-14,
+        "maxY": 48.85181872472132,
         "scope": "desktop",
         "selected": false
       }
@@ -1588,62 +1588,6 @@
       "activeSizeVariantId": null
     },
     {
-      "id": "8d1c0d49-ae8a-4c76-81de-b2997119b9c0",
-      "name": "ThinkVision T27QD-40",
-      "sourceFile": "/models/05-联想/thinkvision-t27qd-40.glb",
-      "role": "item",
-      "demo": false,
-      "locked": false,
-      "calibrated": false,
-      "grounded": true,
-      "surfaceY": -1.4210854715202004e-14,
-      "position": [
-        77.74024436275397,
-        -1.4210854715202004e-14,
-        -40.092406837916414
-      ],
-      "rotation": [
-        0,
-        -45.09528866121154,
-        0
-      ],
-      "rotationOrder": "XYZ",
-      "scale": [
-        32.02106498299825,
-        32.02106498299825,
-        32.02106498299825
-      ],
-      "dimensionsCm": [
-        61,
-        48.85181872472133,
-        19.577134486728927
-      ],
-      "worldBoundsCm": {
-        "min": [
-          52.47821219318827,
-          -1.4210854715202004e-14,
-          -59.98006424200372
-        ],
-        "max": [
-          97.55344626410512,
-          48.85181872472132,
-          -14.774891503651027
-        ]
-      },
-      "storage": null,
-      "modelOrientation": [
-        0,
-        0,
-        0,
-        1
-      ],
-      "referenceSize": null,
-      "modelKey": "8d1c0d49-ae8a-4c76-81de-b2997119b9c0",
-      "modelPart": "root",
-      "sizeVariants": [],
-      "activeSizeVariantId": null
-    },
-    {
       "id": "158128f1-268b-44d4-a4d7-06a8ba6f1349",
       "name": "YOGA 蓝牙静音鼠标",
       "sourceFile": "/models/05-联想/yoga-bluetooth-silent-mouse.glb",
@@ -1700,62 +1644,6 @@
       "activeSizeVariantId": null
     },
     {
-      "id": "8a8f0633-5a90-4cac-b4b3-bbaef00b7e4d",
-      "name": "Legion R27qe",
-      "sourceFile": "/models/05-联想/legion-r27qe.glb",
-      "role": "item",
-      "demo": false,
-      "locked": false,
-      "calibrated": false,
-      "grounded": true,
-      "surfaceY": 0,
-      "position": [
-        19.90618350228032,
-        0,
-        -59.742628875512764
-      ],
-      "rotation": [
-        0,
-        0,
-        0
-      ],
-      "rotationOrder": "XYZ",
-      "scale": [
-        32.034299460126945,
-        32.034299460126945,
-        32.034299460126945
-      ],
-      "dimensionsCm": [
-        61.00000000000001,
-        48.24730712923104,
-        28.969193774439645
-      ],
-      "worldBoundsCm": {
-        "min": [
-          -10.593816497719683,
-          0,
-          -74.22722576273259
-        ],
-        "max": [
-          50.40618350228032,
-          48.24730712923104,
-          -45.25803198829294
-        ]
-      },
-      "storage": null,
-      "modelOrientation": [
-        0,
-        0,
-        0,
-        1
-      ],
-      "referenceSize": null,
-      "modelKey": "8a8f0633-5a90-4cac-b4b3-bbaef00b7e4d",
-      "modelPart": "root",
-      "sizeVariants": [],
-      "activeSizeVariantId": null
-    },
-    {
       "id": "4c19a70c-8c98-42e8-a504-f23560036826",
       "name": "拯救者 Y7000P 2026（版本 1）",
       "sourceFile": "/models/05-联想/y7000p-2026-1.glb",
@@ -1807,6 +1695,122 @@
       ],
       "referenceSize": null,
       "modelKey": "4c19a70c-8c98-42e8-a504-f23560036826",
+      "modelPart": "root",
+      "sizeVariants": [],
+      "activeSizeVariantId": null
+    },
+    {
+      "id": "796da10a-44a0-4864-8235-12aea7cefdf9",
+      "name": "Legion Pro 32UD-10",
+      "sourceFile": "/models/05-联想/legion-pro-32ud-10.glb",
+      "role": "item",
+      "demo": false,
+      "locked": false,
+      "calibrated": false,
+      "grounded": true,
+      "surfaceY": -1.4210854715202004e-14,
+      "position": [
+        75.35070095934043,
+        -1.4210854715202004e-14,
+        -43.278316371139425
+      ],
+      "rotation": [
+        0,
+        -39.04081377214234,
+        0
+      ],
+      "rotationOrder": "XYZ",
+      "scale": [
+        32.174829127544825,
+        29.44985814718471,
+        28.7998935703396
+      ],
+      "dimensionsCm": [
+        60.99999999999999,
+        46,
+        20
+      ],
+      "worldBoundsCm": {
+        "min": [
+          48.53042182370773,
+          -1.4210854715202004e-14,
+          -63.05028832881101
+        ],
+        "max": [
+          99.49518732166209,
+          45.99999999999999,
+          -20.17261987820347
+        ]
+      },
+      "storage": null,
+      "modelOrientation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "referenceSize": {
+        "category": "monitor",
+        "index": 2,
+        "estimated": true
+      },
+      "modelKey": "796da10a-44a0-4864-8235-12aea7cefdf9",
+      "modelPart": "root",
+      "sizeVariants": [],
+      "activeSizeVariantId": null
+    },
+    {
+      "id": "2445b12c-73d9-4157-bc88-7941a7940245",
+      "name": "ThinkVision T27QD-40",
+      "sourceFile": "/models/05-联想/thinkvision-t27qd-40.glb",
+      "role": "item",
+      "demo": false,
+      "locked": false,
+      "calibrated": false,
+      "grounded": true,
+      "surfaceY": -1.4210854715202004e-14,
+      "position": [
+        17.803950294153964,
+        -1.4210854715202004e-14,
+        -58.85615118198206
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "rotationOrder": "XYZ",
+      "scale": [
+        32.02106498299825,
+        32.02106498299825,
+        32.02106498299825
+      ],
+      "dimensionsCm": [
+        61,
+        48.85181872472133,
+        19.577134486728927
+      ],
+      "worldBoundsCm": {
+        "min": [
+          -12.696049705846036,
+          -1.4210854715202004e-14,
+          -68.64471842534653
+        ],
+        "max": [
+          48.303950294153964,
+          48.85181872472132,
+          -49.067583938617595
+        ]
+      },
+      "storage": null,
+      "modelOrientation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "referenceSize": null,
+      "modelKey": "2445b12c-73d9-4157-bc88-7941a7940245",
       "modelPart": "root",
       "sizeVariants": [],
       "activeSizeVariantId": null
@@ -1957,18 +1961,6 @@
         "includeChair": true
       }
     },
-    "8d1c0d49-ae8a-4c76-81de-b2997119b9c0": {
-      "modelName": "ThinkVision T27QD-40",
-      "sourceFile": "/models/05-联想/thinkvision-t27qd-40.glb",
-      "role": "item",
-      "builtin": null,
-      "options": {
-        "name": "ThinkVision T27QD-40",
-        "categoryId": "monitor",
-        "targetSize": 61,
-        "includeChair": true
-      }
-    },
     "158128f1-268b-44d4-a4d7-06a8ba6f1349": {
       "modelName": "YOGA 蓝牙静音鼠标",
       "sourceFile": "/models/05-联想/yoga-bluetooth-silent-mouse.glb",
@@ -1981,17 +1973,6 @@
         "includeChair": true
       }
     },
-    "8a8f0633-5a90-4cac-b4b3-bbaef00b7e4d": {
-      "modelName": "Legion R27qe",
-      "sourceFile": "/models/05-联想/legion-r27qe.glb",
-      "role": "item",
-      "builtin": null,
-      "options": {
-        "name": "Legion R27qe",
-        "targetSize": 61,
-        "categoryId": "monitor"
-      }
-    },
     "4c19a70c-8c98-42e8-a504-f23560036826": {
       "modelName": "拯救者 Y7000P 2026（版本 1）",
       "sourceFile": "/models/05-联想/y7000p-2026-1.glb",
@@ -2001,6 +1982,28 @@
         "name": "拯救者 Y7000P 2026（版本 1）",
         "targetSize": 36,
         "categoryId": "generic"
+      }
+    },
+    "796da10a-44a0-4864-8235-12aea7cefdf9": {
+      "modelName": "Legion Pro 32UD-10",
+      "sourceFile": "/models/05-联想/legion-pro-32ud-10.glb",
+      "role": "item",
+      "builtin": null,
+      "options": {
+        "name": "Legion Pro 32UD-10",
+        "targetSize": 71,
+        "categoryId": "monitor"
+      }
+    },
+    "2445b12c-73d9-4157-bc88-7941a7940245": {
+      "modelName": "ThinkVision T27QD-40",
+      "sourceFile": "/models/05-联想/thinkvision-t27qd-40.glb",
+      "role": "item",
+      "builtin": null,
+      "options": {
+        "name": "ThinkVision T27QD-40",
+        "targetSize": 61,
+        "categoryId": "monitor"
       }
     }
   },
