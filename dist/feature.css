@@ -33,6 +33,14 @@
   overflow-wrap: anywhere;
 }
 
+.layout-presets {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  margin-block-end: 10px;
+}
+.layout-presets > .button { flex: 1; min-inline-size: 0; }
+
 /* 带槽机械推子：光照、抽屉、椅子和观察距离共用。 */
 input[type="range"] {
   display: block;
