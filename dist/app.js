@@ -550,7 +550,7 @@ async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,...opt
   r.monitorVideo=createMonitorVideo(modelScene,root,()=>layouts.id,()=>{
    monitorRecords.add(r);
    if(item()===r)syncMonitorVideoPanel();
-  },()=>{if(!renderDialog.open)requestRender();},requestShadow);
+  },()=>{if(!renderDialog.open)requestRender();},requestShadow,monitorVideo===true?undefined:monitorVideo);
  }
  cacheStaticBounds(root);
  for(const child of children)cacheStaticBounds(child.root);

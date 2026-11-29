@@ -3,25 +3,26 @@ export const MODEL_PREVIEW_WIDTH=320,MODEL_PREVIEW_HEIGHT=240;
 function model(id,name,folder,previousDirectory,targetSize,categoryId='generic',rotationDeg){
  return {id,name,category:folder.slice(3),path:`/models/${folder}/${name}.glb`,previousPath:`/models/${previousDirectory}/base_basic_pbr.glb`,options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{})}};
 }
-function lenovo(id,name,productType,targetSize,rotationDeg){
+function lenovo(id,name,productType,targetSize,rotationDeg,monitorVideo){
  const categoryId=productType==='显示器'?'monitor':productType==='鼠标'?'mouse':'generic';
  return {
   id:`lenovo-${id}`,name,category:'联想专区',productType,path:`/models/05-联想/${id}.glb`,
-  options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{})}
+  options:{name,targetSize,categoryId,...(rotationDeg?{rotationDeg}:{}),...(monitorVideo?{monitorVideo}:{})}
  };
 }
 export const MODEL_ASSETS=[
- lenovo('legion-pro-32ud-10','Legion Pro 32UD-10','显示器',71),
- lenovo('legion-r27qe','Legion R27qe','显示器',61),
- lenovo('l24i-4b','Lenovo L24i-4b','显示器',54),
- lenovo('thinkvision-e27-40','ThinkVision E27-40','显示器',61),
- lenovo('thinkvision-e27q-40','ThinkVision E27Q-40','显示器',61),
- lenovo('thinkvision-m16','ThinkVision M16','显示器',36),
- lenovo('thinkvision-m14t-gen2','ThinkVision M14t 第二代','显示器',32,[0,180,0]),
- lenovo('thinkvision-p32pz-30','ThinkVision P32pz-30','显示器',71),
- lenovo('thinkvision-p49w-30','ThinkVision P49w-30','显示器',119),
- lenovo('thinkvision-s24-4e','ThinkVision S24-4e','显示器',54),
- lenovo('thinkvision-t27qd-40','ThinkVision T27QD-40','显示器',61),
+ // 屏幕标定使用 GLB 原始坐标：左右、底顶、沿屏幕朝向的底顶深度阈值、朝向、曲面边缘深度增量。
+ lenovo('legion-pro-32ud-10','Legion Pro 32UD-10','显示器',71,null,[-.920,.912,.480,1.536,.127,-.012]),
+ lenovo('legion-r27qe','Legion R27qe','显示器',61,null,[-.920,.920,.464,1.480,.197,.154]),
+ lenovo('l24i-4b','Lenovo L24i-4b','显示器',54,null,[-.928,.928,.472,1.512,.082,-.269]),
+ lenovo('thinkvision-e27-40','ThinkVision E27-40','显示器',61,null,[-.920,.928,.528,1.536,.139,-.062]),
+ lenovo('thinkvision-e27q-40','ThinkVision E27Q-40','显示器',61,null,[-.928,.920,.512,1.504,.139,-.090]),
+ lenovo('thinkvision-m16','ThinkVision M16','显示器',36,null,[-.920,.912,.152,1.272,.259,.041]),
+ lenovo('thinkvision-m14t-gen2','ThinkVision M14t 第二代','显示器',32,[0,180,0],[-.912,.912,.168,1.368,.272,.272,-1]),
+ lenovo('thinkvision-p32pz-30','ThinkVision P32pz-30','显示器',71,null,[-.928,.920,.432,1.464,.269,.004]),
+ lenovo('thinkvision-p49w-30','ThinkVision P49w-30','显示器',119,null,[-.928,.920,.368,.872,.036,.036,1,.092]),
+ lenovo('thinkvision-s24-4e','ThinkVision S24-4e','显示器',54,null,[-.928,.928,.368,1.416,.063,-.145]),
+ lenovo('thinkvision-t27qd-40','ThinkVision T27QD-40','显示器',61,null,[-.928,.920,.520,1.496,.126,.098]),
  lenovo('thinkbook-14-g9-ipl','ThinkBook 14 G9 IPL','笔记本',32),
  lenovo('thinkbook-14-plus-2026','ThinkBook 14+ 2026 酷睿 Ultra 5 AI','笔记本',32),
  lenovo('thinkpad-e14-gen7-intel','ThinkPad E14 Gen 7 Intel','笔记本',32),

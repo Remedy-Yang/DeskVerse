@@ -6,6 +6,7 @@ try {
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
+ page.on('console',message=>{if(message.type()==='error'&&message.text().includes('THREE.WebGLProgram'))errors.push(message.text());});
  await page.addInitScript(()=>{
   const create=document.createElement.bind(document);
   window.monitorVideos=[];
@@ -170,6 +171,50 @@ try {
  assert.equal(await page.evaluate(()=>window.monitorBlobUrls.size),2);
  await page.evaluate(id=>window.deskverse.setTransform(id,{rotation:[95,0,0]}),monitor);
  await page.waitForFunction(()=>window.monitorBlobUrls.size===1);
+
+ const sponsor=page.locator('#model-library [data-partner="lenovo"]');
+ await sponsor.getByRole('button',{name:/显示器/}).click();
+ const cards=sponsor.locator('[data-asset-id]:visible');
+ const ids=await cards.evaluateAll(items=>items.map(item=>item.dataset.assetId));
+ assert.equal(ids.length,11);
+ const state=()=>page.evaluate(()=>window.deskverse.getState());
+ const restoredAssetId=ids.at(-1);
+ for(const assetId of ids){
+  const sourceFile=`/models/05-联想/${assetId.slice('lenovo-'.length)}.glb`;
+  await sponsor.locator(`[data-asset-id="${assetId}"] button.model-library-add`).click();
+  await control('暂停').waitFor();
+  const {id,worldBoundsCm}= (await state()).objects.find(object=>object.sourceFile===sourceFile);
+  await chooseVideo(`${assetId}.mp4`);
+  await control('暂停').click();
+  await progress.press('End');
+  await page.waitForFunction(()=>Number(document.getElementById('monitor-video-progress').value)>1);
+  await control('开启声音').click();
+  await control('静音').waitFor();
+  await page.locator('#monitor-photo-choose').click();
+  await page.locator('#monitor-photo-file').setInputFiles({name:`${assetId}.png`,mimeType:'image/png',buffer:pixel});
+  await text('monitor-video-name',`${assetId}.png`);
+  assert.equal(await progress.isVisible(),false);
+  await page.locator('#monitor-wallpaper').click();
+  await text('monitor-video-name','默认壁纸');
+  assert.deepEqual((await state()).objects.find(object=>object.id===id).worldBoundsCm,worldBoundsCm);
+  await page.locator('#monitor-demo-video').click();
+  await control('暂停').waitFor();
+  if(assetId===restoredAssetId){
+   await page.locator('#monitor-wallpaper').click();
+   const layoutDownload=page.waitForEvent('download');
+   await page.locator('#export').click();
+   const layoutChunks=[];
+   for await(const chunk of await (await layoutDownload).createReadStream())layoutChunks.push(chunk);
+   await page.locator('#layout-input').setInputFiles({name:'lenovo.json',mimeType:'application/json',buffer:Buffer.concat(layoutChunks)});
+   const restored=await page.waitForFunction(({sourceFile,id})=>document.getElementById('loading').hidden&&window.deskverse.getState().objects.find(object=>object.sourceFile===sourceFile&&object.id!==id),{sourceFile,id});
+   await page.evaluate(id=>window.deskverse.select(id),(await restored.jsonValue()).id);
+   await control('暂停').waitFor();
+   await text('monitor-video-name','DeskVerse 演示片');
+   continue;
+  }
+  await page.locator('#delete-object').click();
+  assert.ok(!(await state()).objects.some(object=>object.id===id));
+ }
  assert.deepEqual(errors,[]);
- console.log('Monitor UI passed: demo seeking, local drag and keyboard seeking, playback and sound controls, A/B media, decode errors, geometry, layout export and media cleanup.');
+ console.log('Monitor UI passed: default monitor regression and all 11 Lenovo displays, including demo video, local playback and seeking, audio, photo, wallpaper, and unchanged bounds.');
 } finally {await browser.close();}

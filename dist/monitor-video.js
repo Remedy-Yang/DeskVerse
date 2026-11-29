@@ -87,6 +87,64 @@ function createScreen(model) {
   };
 }
 
+function createProjectedScreen(model, [left, right, bottom, top, bottomDepth, topDepth, facing = 1, curve = 0]) {
+  // 联想模型的外壳、屏幕和原壁纸共用一个网格，只在屏幕的正面区域投影媒体。
+  const source = model.getObjectByProperty('isMesh', true);
+  const width = right - left, height = top - bottom;
+  const aspect = width / Math.hypot(height, topDepth - bottomDepth);
+  const screenRect = {value: new THREE.Vector4(left, bottom, width, height)};
+  const screenDepth = {value: new THREE.Vector4(bottomDepth, topDepth, facing, curve)};
+  const mediaSize = {value: new THREE.Vector2()};
+  const material = new THREE.MeshBasicMaterial({toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1});
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, {screenRect, screenDepth, mediaSize});
+    shader.vertexShader = `varying vec3 screenPosition;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nscreenPosition = position;');
+    shader.fragmentShader = `
+      varying vec3 screenPosition;
+      uniform vec4 screenRect;
+      uniform vec4 screenDepth;
+      uniform vec2 mediaSize;
+      ${shader.fragmentShader}`.replace('#include <map_fragment>', `
+      vec2 screenUV = (screenPosition.xy - screenRect.xy) / screenRect.zw;
+      float centeredX = 2.0 * screenUV.x - 1.0;
+      float minDepth = mix(screenDepth.x, screenDepth.y, screenUV.y) + screenDepth.w * centeredX * centeredX;
+      // 只投影面向屏幕正面的三角形，避免在背壳与侧边显示媒体。
+      float faceZ = normalize(cross(dFdx(screenPosition), dFdy(screenPosition))).z;
+      if (faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
+      if (screenDepth.z < 0.0) screenUV.x = 1.0 - screenUV.x;
+      vec2 mediaUV = (screenUV - 0.5) / mediaSize + 0.5;
+      if (any(lessThan(mediaUV, vec2(0.0))) || any(greaterThan(mediaUV, vec2(1.0)))) {
+        diffuseColor.rgb = vec3(0.006, 0.007, 0.006);
+      } else {
+        vec2 vMapUv = mediaUV;
+        #include <map_fragment>
+      }
+    `);
+  };
+  const screen = new THREE.Mesh(source.geometry, material);
+  screen.name = 'deskverse-monitor-screen';
+  screen.userData.renderOnly = true;
+  screen.userData.noCollision = true;
+  screen.raycast = () => {};
+  screen.renderOrder = 1;
+  screen.visible = false;
+  source.add(screen);
+  return {
+    setTexture(texture, mediaAspect) {
+      if (texture) mediaSize.value.set(Math.min(1, mediaAspect / aspect), Math.min(1, aspect / mediaAspect));
+      if (material.map?.isVideoTexture !== texture?.isVideoTexture || Boolean(material.map) !== Boolean(texture)) material.needsUpdate = true;
+      material.map = texture;
+      screen.visible = Boolean(texture);
+      return false;
+    },
+    dispose() {
+      screen.removeFromParent();
+      material.dispose();
+    },
+  };
+}
+
 function waitForMedia(media, src, event, message, signal) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(failed, 12000);
@@ -392,7 +450,7 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
   };
 }
 
-export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame, onShadowChange) {
+export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame, onShadowChange, screenProfile) {
   let screen;
   let active = null;
   let scheduled = false;
@@ -416,7 +474,7 @@ export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame,
       if (active) {
         if (!screen) {
           root.updateMatrixWorld(true);
-          screen = createScreen(model);
+          screen = screenProfile ? createProjectedScreen(model, screenProfile) : createScreen(model);
         }
         if (!players.has(active)) players.set(active, create());
         players.get(active).setActive(true);
