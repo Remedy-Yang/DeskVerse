@@ -512,7 +512,7 @@ canvas.addEventListener('pointerup',event=>{if(endSeatLook(event)||endDrag(event
 canvas.addEventListener('pointercancel',event=>{if(!endSeatLook(event))endDrag(event);},true);
 canvas.addEventListener('lostpointercapture',endSeatLook);
 canvas.addEventListener('dblclick',event=>{const r=hit(event);if(r){select(r.id);focus(r.root);}});
-function setBusy(value,text){busy=value;modelLibrary?.setBusy(value);$('loading').hidden=!value;if(text)$('loading-text').textContent=text;for(const id of ['import-layout','upload-zone','import-table','load-real','load-demo','delete-object','reset-import-size','confirm-size','center-object','turn-left','turn-right','reset-rotation','export','render-export','view-distance-range','seat-view','seat-distance-range','chair-height-range','person-height','lighting-preset','lighting-intensity','lighting-warmth'])$(id).disabled=value;for(const button of document.querySelectorAll('[data-distance],[data-seat-distance],[data-workspace],[data-projection]'))button.disabled=value;renderDrawerControls();historyButtons();if(!value)inspector();renderSizeVariants(item());}
+function setBusy(value,text){busy=value;modelLibrary?.setBusy(value);$('loading').hidden=!value;if(text)$('loading-text').textContent=text;for(const id of ['import-layout','load-official-layout','load-lenovo-layout','upload-zone','import-table','load-real','load-demo','delete-object','reset-import-size','confirm-size','center-object','turn-left','turn-right','reset-rotation','export','render-export','view-distance-range','seat-view','seat-distance-range','chair-height-range','person-height','lighting-preset','lighting-intensity','lighting-warmth'])$(id).disabled=value;for(const button of document.querySelectorAll('[data-distance],[data-seat-distance],[data-workspace],[data-projection]'))button.disabled=value;renderDrawerControls();historyButtons();if(!value)inspector();renderSizeVariants(item());}
 // 解析、尺寸归一化和机构准备均在离线对象上完成；失败不会移除当前桌柜。
 async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,monitorScreen,...options}={},template=null){
  const modelScene=template?cloneModelScene(template):await parseModelScene(loader,buffer),preparedRoots=[modelScene];
@@ -784,15 +784,15 @@ async function importLayout(files){
 }
 $('import-layout').onclick=()=>{if(!busy&&!planDrag)$('layout-input').click();};
 $('layout-input').onchange=async event=>{const files=[...event.target.files];event.target.value='';await importLayout(files);};
-$('load-official-layout').onclick=async()=>{
- if(busy||planDrag||activeDrag||seatLook||transform.dragging)return;
- setBusy(true,'正在载入官方默认桌搭…');$('load-official-layout').disabled=true;
- try{
-  const response=await fetch('./assets/layout-default.json');if(!response.ok)throw new Error('官方默认桌搭配置读取失败（HTTP '+response.status+'），请确认网站 assets/layout-default.json 文件已完整部署。');
-  const text=await response.text();setBusy(false);
-  await importLayout([{name:'layout-default.json',text:async()=>text}]);
- }catch(error){toast(error.message);}finally{setBusy(false);$('load-official-layout').disabled=false;}
-};
+function importPresetLayout(file,label){
+ return importLayout([{name:file,text:async()=>{
+  const response=await fetch('./assets/'+file);
+  if(!response.ok)throw new Error(label+'配置读取失败（HTTP '+response.status+'），请确认 assets/'+file+' 已完整部署。');
+  return response.text();
+ }}]);
+}
+$('load-official-layout').onclick=()=>importPresetLayout('layout-default.json','官方默认桌搭');
+$('load-lenovo-layout').onclick=()=>importPresetLayout('layout-lenovo.json','联想默认桌搭');
 const renderPreview=document.createElement('canvas');let imageExporting=false;
 for(const preset of RENDER_PRESETS)$('render-angle').add(new Option(preset.label,preset.id));
 for(const size of RENDER_SIZES)$('render-resolution').add(new Option(size.label,size.id));
