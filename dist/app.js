@@ -607,12 +607,10 @@ async function importLayout(files){
  if(!list.length)return;
  if(jsonFiles.length!==1){toast('请选择一个布局 JSON；旧版布局可同时选择所需的原始 GLB。');return;}
  const staged=[],groups=new Map(),sharedSources=new Map(),customBuffers=new Map();let committed=false;
- const catalogByName=new Map(MODEL_ASSETS.map(asset=>[asset.name,asset]));
- const pathFor=descriptor=>{
-  const builtin=Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin)?LAYOUT_ASSETS[descriptor.builtin]:null;
-  const path=builtin?'./assets/'+builtin.file:catalogByName.get(descriptor.modelName)?.path;
-  return path?new URL(path,document.baseURI).href:null;
- };
+ const catalogByPath=new Map(MODEL_ASSETS.map(asset=>[asset.path,asset]));
+ // 布局只能引用目录中已知的路径；名称相同的本地模型仍按原文件恢复。
+ const assetFor=descriptor=>Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin)?LAYOUT_ASSETS[descriptor.builtin]:catalogByPath.get(descriptor.sourceFile);
+ const pathFor=asset=>asset?new URL(asset.file?'./assets/'+asset.file:asset.path,document.baseURI).href:null;
  setBusy(true,'正在读取布局，原场景保持不变…');
  try{
   const state=validateLayout(JSON.parse(await jsonFiles[0].text())),items=[],used=new Set();
@@ -621,7 +619,7 @@ async function importLayout(files){
   for(const object of state.objects){
    const legacy=legacyModel(object),key=object.modelKey??legacy.key;
    if(seenKeys.has(key))continue;seenKeys.add(key);
-   const path=pathFor(object.modelKey!==undefined?state.models[object.modelKey]:legacy);
+   const path=pathFor(assetFor(object.modelKey!==undefined?state.models[object.modelKey]:legacy));
    if(!path)continue;if(seenPaths.has(path))repeatedPaths.add(path);seenPaths.add(path);
   }
   for(const object of state.objects){
@@ -630,8 +628,8 @@ async function importLayout(files){
    const part=object.modelPart??legacy.part;if(!['root','chair'].includes(part))throw new Error('模型部件无效。');
    let prepared=groups.get(key);
    if(!prepared){
-    let buffer,options=descriptor.options||{},asset=descriptor.builtin?LAYOUT_ASSETS[descriptor.builtin]:null;
-    const path=pathFor(descriptor),catalog=asset?null:catalogByName.get(descriptor.modelName);
+    let buffer,options=descriptor.options||{};
+    const asset=assetFor(descriptor),path=pathFor(asset);
     // 只转交现有导入器使用的字段，禁止 JSON 注入资源 URL 或其他运行时对象。
     options=Object.fromEntries(['name','categoryId','photoGenerated','photoJobId','demo','locked','icon','targetSize','dimensions','rotationDeg','calibrated','calibrateHeightCm','depthCm','surfaceHeightCm','surfaceFootprintCm','x','y','z','yaw','lightEffect'].filter(key=>Object.hasOwn(options,key)).map(key=>[key,options[key]]));
     if(options.lightEffect!==undefined&&!['floor-lamp','light-strip'].includes(options.lightEffect))throw new Error('未知灯具光效。');
@@ -640,16 +638,19 @@ async function importLayout(files){
     for(const key of ['dimensions','surfaceFootprintCm'])if(options[key]!=null&&(!Array.isArray(options[key])||options[key].length!==(key==='dimensions'?3:2)||options[key].some(n=>!Number.isFinite(n)||n<=0||n>100000)))throw new Error('模型尺寸数据无效。');
     if(options.rotationDeg!=null&&(!Array.isArray(options.rotationDeg)||options.rotationDeg.length!==3||options.rotationDeg.some(n=>!Number.isFinite(n)||Math.abs(n)>360000)))throw new Error('模型初始朝向无效。');
     if(path){
-     if(asset&&descriptor.role!==asset.role)throw new Error('内置模型类型不匹配。');
-     if(asset)options={...asset.options,...options};
-     else options.monitorVideo=catalog.options.monitorVideo;
-     const label=asset?'内置模型加载失败：'+asset.file:'资产库模型加载失败：'+catalog.name;
+     if(asset.file){
+      if(descriptor.role!==asset.role)throw new Error('内置模型类型不匹配。');
+      options={...asset.options,...options};
+     }else options.monitorVideo=asset.options.monitorVideo;
+     const label='资产库模型加载失败：'+(asset.name||asset.file);
      buffer=sharedSources.get(path)?.buffer||await fetchModelBuffer(path,label);
      if(repeatedPaths.has(path)&&!sharedSources.has(path))sharedSources.set(path,{buffer,template:undefined});
     }else{
-     buffer=modelLibrary.find(descriptor.modelName)?.buffer;
+     const filename=descriptor.sourceFile.split('/').pop(),exact=list.filter(file=>file.name===filename);
+     const custom=modelLibrary.find(descriptor.modelName);
+     if(!exact.length&&custom?.sourceFile===descriptor.sourceFile)buffer=custom.buffer;
      if(!buffer){
-      const filename=descriptor.sourceFile.split('/').pop(),matching=list.filter(file=>file.name===filename||fileModelName(file.name)===descriptor.modelName);
+      const matching=exact.length?exact:list.filter(file=>/\.glb$/i.test(file.name)&&fileModelName(file.name)===descriptor.modelName);
       if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+filename);
       if(!matching[0])throw new Error('缺少模型「'+descriptor.modelName+'」。请重新点击“导入布局”，同时选择 JSON 和 '+filename+'。');
       if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();

@@ -28,7 +28,7 @@ export function initModelLibrary({container,loader,onAdd,onError}){
   return {element,counter};
  }
  function updateFilter(filter,isActive,count){
-  filter.element.setAttribute('aria-pressed',String(isActive));filter.element.classList.toggle('is-active',isActive);
+  filter.element.setAttribute('aria-pressed',String(isActive));
   filter.counter.textContent=String(count);
  }
  function chooseCategory(key){
@@ -46,13 +46,13 @@ export function initModelLibrary({container,loader,onAdd,onError}){
   const title=node('div','model-library-group-title-row'),count=node('span','model-library-group-count');
   title.append(node('h3','model-library-category',key),count);heading.append(title);
   const toggle=button('model-library-group-toggle'),grid=node('div','model-library-grid');
-  grid.id=`model-library-grid-${groups.size+1}`;toggle.setAttribute('aria-controls',grid.id);
   header.append(heading,toggle);section.append(header);
   const chip=filterButton(filters,key,key,'model-library-chip',chooseCategory);chip.element.dataset.filterCategory=key;
   const group={key,section,count,grid,toggle,chip,cards:[],collapsed:false};
   if(partner){
    chip.element.dataset.partnerChip='true';
    const types=node('div','model-library-subfilters');
+   types.id=`model-library-types-${groups.size+1}`;
    types.setAttribute('role','group');types.setAttribute('aria-label','联想设备类型');
    group.types=types;
    group.typeFilters=new Map([['','全部'],['显示器','显示器'],['笔记本','笔记本']].map(([type,label])=>{
@@ -61,6 +61,8 @@ export function initModelLibrary({container,loader,onAdd,onError}){
    }));
    section.append(types);
   }
+  grid.id=`model-library-grid-${groups.size+1}`;
+  toggle.setAttribute('aria-controls',group.types?`${group.types.id} ${grid.id}`:grid.id);
   section.append(grid);container.insertBefore(section,empty);groups.set(key,group);
   toggle.addEventListener('click',()=>{group.collapsed=!group.collapsed;syncGroup(group);schedule();},listener);
   return group;
@@ -94,7 +96,8 @@ export function initModelLibrary({container,loader,onAdd,onError}){
    matches+=groupMatches;visible+=groupVisible;
    updateFilter(group.chip,category===group.key,groupMatches);
    if(group.typeFilters)for(const [type,option] of group.typeFilters)updateFilter(option,productType===type,type?(byType.get(type)||0):groupMatches);
-   group.section.hidden=!groupVisible;
+   const keepTypes=group.types&&(productType||category===group.key);
+   group.section.hidden=!inScope||(!groupVisible&&!keepTypes);
    group.count.textContent=filtered?`${groupVisible} / ${group.cards.length}`:String(group.cards.length);
    syncGroup(group);
   }
@@ -148,7 +151,7 @@ export function initModelLibrary({container,loader,onAdd,onError}){
   if(asset.fixed)body.append(node('p','model-library-fixed-note','默认场景已提供，不重复添加。'));
   const add=button('model-library-add');add.setAttribute('aria-label',asset.fixed?'固定桌柜已由默认场景提供，不可重复添加':`添加 ${asset.name}`);
   body.append(add);element.append(preview,body);group.grid.append(element);
-  const searchIndex=[asset.name,asset.category,asset.productType,asset.sourceFile,group.types&&'Lenovo'].filter(Boolean).map(searchKey);
+  const searchIndex=[asset.name,asset.id,asset.category,asset.productType,asset.sourceFile,group.types&&'Lenovo'].filter(Boolean).map(searchKey);
   const card={asset,group,searchIndex,element,preview,image,status:loading,retry,add,state:'idle',visible:false,retryCount:0};
   cards.set(element,card);group.cards.push(card);setPreview(card,'idle');
   retry.addEventListener('click',()=>{if(disposed||busy||adding)return;card.retryCount++;setPreview(card,'idle');schedule();},listener);

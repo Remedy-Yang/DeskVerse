@@ -34,10 +34,10 @@
 .model-library-filters { display:flex; flex-wrap:wrap; gap:5px; min-width:0; }
 .model-library-chip { display:inline-flex; align-items:center; gap:5px; min-height:30px; max-width:100%; padding:4px 9px; border:1px solid var(--border-soft,var(--line)); border-radius:999px; background:var(--surface-raised,var(--panel)); color:var(--text-secondary,var(--muted)); font-size:10px; font-weight:600; line-height:1.3; }
 .model-library-chip:hover:not(:disabled) { border-color:var(--border-strong,var(--line)); color:var(--ink); background:var(--surface-hover,var(--well)); }
-.model-library-chip.is-active,.model-library-chip[aria-pressed="true"] { border-color:var(--ink); background:var(--ink); color:var(--on-strong,var(--panel)); }
-.model-library-chip[data-partner-chip="true"]:not(.is-active) { border-color:var(--accent); background:var(--surface-accent,var(--tint)); color:var(--accent-dark); }
-.model-library-chip[data-partner-chip="true"]:not(.is-active):hover:not(:disabled) { border-color:var(--accent-dark); background:var(--surface-hover,var(--well)); }
-.model-library-chip[data-partner-chip="true"].is-active,.model-library-chip[data-partner-chip="true"][aria-pressed="true"] { border-color:var(--accent); background:var(--accent); color:var(--on-strong,#fffaf5); }
+.model-library-chip[aria-pressed="true"] { border-color:var(--ink); background:var(--ink); color:var(--on-strong,var(--panel)); }
+.model-library-chip[data-partner-chip="true"][aria-pressed="false"] { border-color:var(--accent); background:var(--surface-accent,var(--tint)); color:var(--accent-dark); }
+.model-library-chip[data-partner-chip="true"][aria-pressed="false"]:hover:not(:disabled) { border-color:var(--accent-dark); background:var(--surface-hover,var(--well)); }
+.model-library-chip[data-partner-chip="true"][aria-pressed="true"] { border-color:var(--accent); background:var(--accent); color:var(--on-strong,#fffaf5); }
 .model-library-chip-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .model-library-chip-count { font-family:Consolas,"Microsoft YaHei",monospace; font-size:9px; font-variant-numeric:tabular-nums; opacity:.82; }
 
@@ -67,7 +67,7 @@
 .model-library-subfilters { display:flex; flex-wrap:wrap; gap:5px; margin:0 0 10px; }
 .model-library-subfilter { display:inline-flex; align-items:center; gap:4px; min-height:28px; padding:3px 9px; border:1px solid var(--border-soft,var(--line)); border-radius:8px; background:var(--surface-raised,var(--panel)); color:var(--text-secondary,var(--muted)); font-size:10px; font-weight:600; }
 .model-library-subfilter:hover:not(:disabled) { border-color:var(--accent); color:var(--ink); background:var(--surface-hover,var(--well)); }
-.model-library-subfilter.is-active,.model-library-subfilter[aria-pressed="true"] { border-color:var(--accent); background:var(--surface-accent,var(--tint)); color:var(--accent-dark); }
+.model-library-subfilter[aria-pressed="true"] { border-color:var(--accent); background:var(--surface-accent,var(--tint)); color:var(--accent-dark); }
 
 /* 卡片网格与长名称排版 */
 .model-library-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:9px; }
