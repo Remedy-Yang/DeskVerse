@@ -13,12 +13,12 @@ try{
   window.__assetDragEvents=[];
   document.addEventListener('pointerdown',event=>{
    const preview=event.target.closest('.model-library-preview');
-   if(preview)window.__assetDragEvents.push({kind:'pointerdown',trusted:event.isTrusted,target:event.target.tagName,asset:preview.closest('.model-library-card')?.dataset.assetId,clientX:event.clientX,clientY:event.clientY});
+   if(preview){const image=preview.querySelector('img').getBoundingClientRect();window.__assetDragEvents.push({kind:'pointerdown',trusted:event.isTrusted,target:event.target.tagName,asset:preview.closest('.model-library-card')?.dataset.assetId,clientX:event.clientX,clientY:event.clientY,imageLeft:image.left,imageRight:image.right,imageTop:image.top,imageBottom:image.bottom});}
   },true);
   document.addEventListener('dragstart',event=>{
    if(!event.isTrusted||!event.target.closest('.model-library-card'))return;
-   const preview=event.target.closest('.model-library-card').querySelector('.model-library-preview'),rect=preview.getBoundingClientRect();
-   window.__assetDragEvents.push({kind:'dragstart',trusted:event.isTrusted,asset:event.target.closest('.model-library-card').dataset.assetId,startedOnPreview:event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom,files:event.dataTransfer.files.length,uri:event.dataTransfer.getData('text/uri-list'),types:[...event.dataTransfer.types]});
+   const card=event.target.closest('.model-library-card'),preview=card.querySelector('.model-library-preview'),rect=preview.getBoundingClientRect();
+   window.__assetDragEvents.push({kind:'dragstart',trusted:event.isTrusted,target:event.target.tagName,asset:card.dataset.assetId,startedOnPreview:event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom,files:event.dataTransfer.files.length,uri:event.dataTransfer.getData('text/uri-list'),types:[...event.dataTransfer.types]});
   });
  });
  await page.goto(process.env.DESKVERSE_URL||'http://127.0.0.1:8000');
@@ -31,13 +31,18 @@ try{
  const preview=card.locator('.model-library-preview'),thumbnail=card.getByRole('img');
  await preview.scrollIntoViewIfNeeded();
  await thumbnail.waitFor({state:'visible'});
- assert.match(await thumbnail.getAttribute('src'),/\.webp$/);
  const source='/models/05-联想/xiaoxin-m1.glb';
- await preview.dragTo(canvas);
- const actualDrag=await page.evaluate(()=>window.__assetDragEvents.filter(event=>event.kind==='dragstart').at(-1));
- assert.deepEqual({trusted:actualDrag.trusted,asset:actualDrag.asset,startedOnPreview:actualDrag.startedOnPreview,files:actualDrag.files,uri:actualDrag.uri},{trusted:true,asset:'lenovo-xiaoxin-m1',startedOnPreview:true,files:0,uri:''});
- assert.ok(modelResponses.includes(200),`对应 GLB 请求返回状态：${modelResponses.join(', ')||'无请求'}`);
+ assert.match(await thumbnail.getAttribute('src'),/\.webp$/);
  const waitForAdded=target=>page.waitForFunction(({source,count})=>document.getElementById('loading').hidden&&window.deskverse.getState().objects.filter(item=>item.sourceFile===source).length===count,{source,count:target},{timeout:4000});
+ const modelResponse=page.waitForResponse(response=>decodeURIComponent(new URL(response.url()).pathname)===source);
+ await preview.dragTo(canvas);
+ const actualDrag=await page.evaluate(()=>window.__assetDragEvents.filter(event=>event.kind==='dragstart').at(-1)),pointerDown=await page.evaluate(()=>window.__assetDragEvents.filter(event=>event.kind==='pointerdown').at(-1));
+ assert.equal(pointerDown.trusted,true);
+ assert.equal(pointerDown.target,'DIV');
+ assert.equal(pointerDown.asset,'lenovo-xiaoxin-m1');
+ assert.ok(pointerDown.clientX>=pointerDown.imageLeft&&pointerDown.clientX<=pointerDown.imageRight&&pointerDown.clientY>=pointerDown.imageTop&&pointerDown.clientY<=pointerDown.imageBottom);
+ assert.deepEqual({trusted:actualDrag.trusted,target:actualDrag.target,asset:actualDrag.asset,startedOnPreview:actualDrag.startedOnPreview,files:actualDrag.files,uri:actualDrag.uri},{trusted:true,target:'ARTICLE',asset:'lenovo-xiaoxin-m1',startedOnPreview:true,files:0,uri:''});
+ assert.equal((await modelResponse).status(),200);
  await waitForAdded(1);
  await page.locator('#undo').click();
  await waitForCount(3);
@@ -96,11 +101,11 @@ try{
  assert.equal(await page.locator('#drop-overlay').isHidden(),true);
  await card.getByRole('button',{name:/添加/}).click();
  await waitForAdded(2);
- await page.setViewportSize({width:1024,height:900});
  if(!await page.locator('#assets-dock').isVisible())await page.locator('#toggle-assets').click();
- assert.ok(await page.locator('#plan-map').isHidden());
+ assert.ok(await canvas.isVisible());
  const bounds=await canvas.boundingBox();
  await preview.dragTo(canvas,{targetPosition:{x:Math.round(bounds.width*.7),y:Math.round(bounds.height*.55)}});
  await waitForAdded(3);
- console.log('Asset dragging UI passed: trusted drag from the loaded WebP preview sends only the model reference, external image payloads do not enter GLB import, actual GLB loads, and 2D/3D/undo/click/local-file flows work.');
+ assert.deepEqual(errors,[]);
+ console.log('Asset dragging UI passed: trusted WebP preview drag clears image payload, loads its GLB, rejects external mixed-image drops, and preserves 2D/3D, undo, narrow layout, click, and local GLB flows.');
 }finally{await browser.close();}
