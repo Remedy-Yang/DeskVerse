@@ -66,7 +66,7 @@ try{
  assert.deepEqual((await state()).objects.find(object=>object.id===photoId).position,inside);
  assert.doesNotMatch(await page.locator('#collision-status').innerText(),/已限制|已阻止|拦截/);
  await page.evaluate(id=>window.deskverse.setTransform(id,{position:[200,0,200]}),photoId);await page.evaluate(id=>window.deskverse.setTransform(id,{position:[210,0,200]}),photoId);assert.equal((await state()).collision.detected,false);
- await page.evaluate(id=>window.deskverse.setTransform(id,{position:[35,0,0]}),photoId);await page.locator('#viewport').press('f');await page.waitForTimeout(1000);await page.screenshot({path:resolve(output,'upright-photo-reference-sizes.png'),fullPage:true});
+ await page.evaluate(id=>window.deskverse.setTransform(id,{position:[35,0,0]}),photoId);await page.locator('#view-focus').click();await page.waitForTimeout(1000);await page.screenshot({path:resolve(output,'upright-photo-reference-sizes.png'),fullPage:true});
  await page.setViewportSize({width:390,height:844});await page.locator('#toggle-inspector').click();await page.locator('#reference-category').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,'reference-mobile.png'),fullPage:true});
  const fit=await page.locator('.reference-section').evaluate(element=>element.scrollWidth<=element.clientWidth+1);assert.ok(fit);
  await page.locator('#delete-object').click();await page.waitForFunction(()=>window.deskverse.getState().objects.length===3);

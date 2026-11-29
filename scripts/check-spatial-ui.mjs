@@ -61,9 +61,10 @@ try{
  assert.deepEqual((await state()).objects.map(o=>[o.id,o.position,o.dimensionsCm]),beforeProjection);
  await page.locator('#px').fill('55');await page.locator('#px').dispatchEvent('change');near((await state()).objects.find(o=>o.id===main.id).position[0],55);await page.locator('#undo').click();
  await page.screenshot({path:resolve(output,'orthographic-plan.png'),fullPage:true});await page.locator('[data-projection="perspective"]').click();assert.equal((await state()).view.cameraType,'PerspectiveCamera');
- // 实体地板截图供阴影、材质和布局复核。
- await page.locator('#viewport').press('h');await page.locator('.view-distance summary').click();await page.locator('[data-distance="460"]').click();await page.locator('.view-distance summary').click();
+ // 网格仅叠加在实体地板上；截图供阴影、材质和布局复核。
+ await page.locator('#view-home').click();await page.locator('.view-distance summary').click();await page.locator('[data-distance="460"]').click();await page.locator('.view-distance summary').click();
  for(const id of ['dorm-day','dorm-night','desk-lamp']){await page.locator('[data-panel-tab="lighting"]').click();await page.selectOption('#lighting-preset',id);await page.screenshot({path:resolve(output,'floor-'+id+'.png'),fullPage:true});}
+ await page.selectOption('#lighting-preset','dorm-day');await page.locator('#grid-toggle').click();await page.screenshot({path:resolve(output,'floor-with-optional-grid.png'),fullPage:true});await page.locator('#grid-toggle').click();
  for(const size of [{width:1280,height:720},{width:768,height:1024},{width:390,height:844}]){
   await page.setViewportSize(size);if(size.width<=1100)await page.locator('#toggle-inspector').click();
   assert.equal(await page.locator('#plan-map').isVisible(),true);

@@ -17,7 +17,7 @@ try{
  const state=()=>page.evaluate(()=>window.deskverse.getState());
  const initial=await state();const table=initial.objects.find(item=>item.role==='table');
  assert.ok(Math.abs(table.dimensionsCm[1]-210)<.001);assert.equal(initial.surface.heightCm,0);
- await page.locator('#viewport').press('h');await page.screenshot({path:resolve(output,'desk-new-textures-closed.png'),fullPage:true});
+ await page.locator('#view-home').click();await page.screenshot({path:resolve(output,'desk-new-textures-closed.png'),fullPage:true});
  await page.locator('#drawer-open').click();await page.waitForFunction(()=>window.deskverse.getState().drawers[0].opening===1);
  await page.locator('#drawer-focus').click();
  await page.screenshot({path:resolve(output,'drawer-open-empty.png'),fullPage:true});

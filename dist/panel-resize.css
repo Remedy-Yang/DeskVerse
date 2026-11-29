@@ -1,6 +1,5 @@
 :root {
   --assets-width: 320px;
-  --inspector-width: 340px;
 }
 
 /* 左栏为浮层；仅移动依赖它的标注，不改变全屏画布尺寸。 */
@@ -8,16 +7,14 @@
   .left-panel {
     width: var(--assets-width);
   }
-  .right-panel {
-    width: var(--inspector-width);
-  }
 }
 
-.panel-resizer {
+.assets-resizer {
   position: fixed;
   z-index: 21;
   top: 94px;
   bottom: 98px;
+  left: calc(16px + var(--assets-width) - 5px);
   width: 12px;
   padding: 0;
   border: 0;
@@ -29,10 +26,7 @@
   -webkit-user-select: none;
 }
 
-#assets-resizer { left: calc(16px + var(--assets-width) - 6px); }
-#inspector-resizer { right: calc(16px + var(--inspector-width) - 6px); }
-
-.panel-resizer::after {
+.assets-resizer::after {
   content: '';
   position: absolute;
   top: 50%;
@@ -45,21 +39,21 @@
   transition: background-color 140ms ease, height 140ms ease;
 }
 
-.panel-resizer:hover::after,
-.panel-resizer:focus-visible::after,
-.panel-resizer.is-resizing::after {
+.assets-resizer:hover::after,
+.assets-resizer:focus-visible::after,
+body.is-resizing-assets .assets-resizer::after {
   height: 68px;
   background: var(--accent-dark, #9b683c);
 }
 
-.panel-resizer:focus-visible {
+.assets-resizer:focus-visible {
   outline: 2px solid var(--accent-dark, #9b683c);
   outline-offset: 1px;
   background: var(--surface-raised, #fffbf5);
 }
 
-body.is-resizing-panel,
-body.is-resizing-panel * {
+body.is-resizing-assets,
+body.is-resizing-assets * {
   cursor: col-resize !important;
   user-select: none !important;
   -webkit-user-select: none !important;
@@ -77,7 +71,7 @@ body.is-resizing-panel * {
   }
 
   body:not(.is-focused) .surface-readout {
-    max-width: calc(100% - var(--assets-width) - var(--inspector-width) - 82px);
+    max-width: calc(100% - var(--assets-width) - 382px);
   }
 
   body:not(.is-focused) .drop-overlay {
@@ -86,61 +80,44 @@ body.is-resizing-panel * {
 
   body:not(.is-focused) .fatal {
     left: calc(var(--assets-width) + 24px);
-    right: calc(var(--inspector-width) + 24px);
-  }
-
-  body:not(.is-focused) .projection-switch,
-  body:not(.is-focused) .view-distance,
-  body:not(.is-focused) .drop-overlay {
-    right: calc(var(--inspector-width) + 32px);
-  }
-
-  body:not(.is-focused) .axis-legend {
-    right: calc(var(--inspector-width) + 38px);
   }
 
   body:not(.is-focused) .loading {
-    max-width: calc(100vw - var(--assets-width) - var(--inspector-width) - 112px);
+    max-width: calc(100vw - var(--assets-width) - 412px);
   }
 }
 
-@media (max-width: 900px) and (min-width: 601px) {
-  .panel-resizer { top: 124px; }
-}
-
 @media (max-width: 1100px) {
-  .panel-resizer {
+  .assets-resizer {
     display: none;
     bottom: 114px;
   }
 
-  body[data-open-panel="assets"]:not(.is-focused) #assets-resizer:not([hidden]),
-  body[data-open-panel="inspector"]:not(.is-focused) #inspector-resizer:not([hidden]) {
+  body[data-open-panel="assets"]:not(.is-focused) .assets-resizer {
     display: block;
   }
 }
 
-body.is-focused .panel-resizer {
+body.is-focused .assets-resizer {
   display: none;
 }
 
 @media (max-height: 650px) and (min-width: 601px) {
-  .panel-resizer {
+  .assets-resizer {
     top: 88px;
     bottom: 94px;
   }
 }
 
 @media (max-width: 600px) {
-  .panel-resizer,
-  body[data-open-panel="assets"]:not(.is-focused) #assets-resizer:not([hidden]),
-  body[data-open-panel="inspector"]:not(.is-focused) #inspector-resizer:not([hidden]) {
+  .assets-resizer,
+  body[data-open-panel="assets"]:not(.is-focused) .assets-resizer {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel-resizer::after {
+  .assets-resizer::after {
     transition: none;
   }
 }
