@@ -24,7 +24,7 @@ export const MODEL_ASSETS=[
  lenovo('thinkvision-s24-4e','ThinkVision S24-4e','显示器',54,null,{left:-.928,right:.928,bottom:.368,top:1.416,bottomDepth:.063,topDepth:-.145}),
  lenovo('thinkvision-t27qd-40','ThinkVision T27QD-40','显示器',61,null,{left:-.928,right:.920,bottom:.520,top:1.496,bottomDepth:.126,topDepth:.098}),
  lenovo('thinkbook-14-g9-ipl','ThinkBook 14 G9 IPL','笔记本',32,null,{left:-.888,right:.896,bottom:.216,top:1.346,bottomDepth:-.687,topDepth:-.688}),
- lenovo('thinkbook-14-plus-2026','ThinkBook 14+ 2026 酷睿 Ultra 5 AI','笔记本',32,null,{left:-.928,right:.922,bottom:.232,top:1.436,bottomDepth:-.554,topDepth:-.866,frontDepthRange:.13}),
+ lenovo('thinkbook-14-plus-2026','ThinkBook 14+ 2026 酷睿 Ultra 5 AI','笔记本',32,null,{left:-.928,right:.922,bottom:.232,top:1.436,bottomDepth:-.554,topDepth:-.866,frontDepthRange:.15}),
  lenovo('thinkpad-e14-gen7-intel','ThinkPad E14 Gen 7 Intel','笔记本',32,null,{left:-.896,right:.896,bottom:.161,top:1.392,bottomDepth:-.694,topDepth:-.699}),
  lenovo('y7000p-2026-1','拯救者 Y7000P 2026（版本 1）','笔记本',36,null,{left:-.888,right:.888,bottom:.152,top:1.227,bottomDepth:-.570,topDepth:-.570}),
  lenovo('y7000p-2026-2','拯救者 Y7000P 2026（版本 2）','笔记本',36,null,{left:-.920,right:.916,bottom:.701,top:1.549,bottomDepth:-.313,topDepth:.348}),

@@ -322,8 +322,9 @@ async function checkScreenProjection(browser,url){
     await ready();
     const photo=capture(front),photoBack=capture(-front);
     const overlayTriangles=renderer.info.render.triangles-baseTriangles;
-    let obliqueCovered, lowerScreenCovered;
+    let obliqueCovered, frontPatchCovered, lowerScreenCovered;
     if(asset.id==='lenovo-thinkbook-14-plus-2026'){
+     frontPatchCovered=isCyan(photo,(134*260+172)*4);
      const tilt=THREE.MathUtils.degToRad(50);
      camera.position.set(0,.8+4*Math.sin(tilt),4*Math.cos(tilt));camera.lookAt(0,.8,0);
      renderer.render(scene,camera);pixels.drawImage(renderer.domElement,0,0);
@@ -361,7 +362,7 @@ async function checkScreenProjection(browser,url){
       wallpaperChanged ||= wallpaper[channel]!==restored[channel];
      }
     }
-    results.push({id:asset.id,leftPixels,rightPixels,mirrored,backChanged,wallpaperChanged,recessCovered,topCoverage,demoCoverage,overlayTriangles,obliqueCovered,lowerScreenCovered});
+    results.push({id:asset.id,leftPixels,rightPixels,mirrored,backChanged,wallpaperChanged,recessCovered,topCoverage,demoCoverage,overlayTriangles,obliqueCovered,frontPatchCovered,lowerScreenCovered});
     scene.remove(root);media.forget('a');
     model.traverse(mesh=>{if(mesh.isMesh){mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose();}});
    }
@@ -376,7 +377,10 @@ async function checkScreenProjection(browser,url){
    assert.ok(result.recessCovered,`${id}: photo must cover the recessed part of the screen`);
    if(id==='lenovo-l24i-4b')assert.ok(result.topCoverage>1500,`Tilted L24i-4b media pixels in top view: ${result.topCoverage}`);
    if(result.demoCoverage!==undefined)assert.ok(result.demoCoverage>2500,`${id}: demo must update perspective view pixels, got ${result.demoCoverage}`);
-   if(id==='lenovo-thinkbook-14-plus-2026')assert.ok(result.obliqueCovered,'A recessed screen pixel must remain covered from above');
+   if(id==='lenovo-thinkbook-14-plus-2026'){
+    assert.ok(result.obliqueCovered,'A recessed screen pixel must remain covered from above');
+    assert.ok(result.frontPatchCovered,'The raised display patch must remain covered from the front');
+   }
    if(id==='lenovo-yoga-pro-16-aura')assert.ok(result.lowerScreenCovered,'The lower edge must not show the original wallpaper');
    if(id==='laptop-pbr')assert.ok(result.overlayTriangles>0&&result.overlayTriangles<125000,`Laptop overlay triangles: ${result.overlayTriangles}`);
   }
