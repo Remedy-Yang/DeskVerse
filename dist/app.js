@@ -847,7 +847,7 @@ window.deskverse={getState:exportState,select,setTransform(id,patch){if(busy||pl
 },importFiles};
 updatePlacement();checkpoint();setMode('translate');
 $('model-library-count').textContent=String(MODEL_ASSETS.length);
-modelLibrary=initModelLibrary({container:$('model-library'),loader,onAdd:addLibraryAsset,onError:error=>toast(error.message)});
+modelLibrary=initModelLibrary({container:$('model-library'),dropTargets:[$('viewport'),$('plan-map')],loader,onAdd:addLibraryAsset,onError:error=>toast(error.message)});
 window.addEventListener('beforeunload',()=>modelLibrary.dispose(),{once:true});
 initPhotoGeneration({toast,photoCategories,nextPhotoAction,importModel:async(file,job)=>{
  if(busy)throw new Error('场景正在载入其他模型，请稍后再放入。');
