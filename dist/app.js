@@ -297,7 +297,10 @@ async function recognizeSizeChart(file){
  try{return (await worker.recognize(file)).data.text;}catch(error){await worker.terminate().catch(()=>{});sizeOcrWorkerPromise=null;throw error;}
 }
 function select(id){selectedId=id&&activeIds.includes(id)?id:null;syncMonitorVideoPanel();const owner=drawers.find(d=>d.id===item()?.storage?.drawerId);if(owner)drawer=owner;attach();renderList();inspector();renderSizeVariants(item());renderDrawerControls();}
-function setMode(next){if(seatViewActive)setSeatViewActive(false);mode=next;for(const el of document.querySelectorAll('[data-mode]')){el.classList.toggle('active',el.dataset.mode===mode);el.setAttribute('aria-pressed',String(el.dataset.mode===mode));}attach();if(mode!=='place')hideSurfacePreview();$('scene-hint').textContent=(mode==='drag'?'直接拖动沿 XZ 平面移动；中键拖动环绕查看':mode==='translate'?'拖动 X / Y / Z 箭头自由移动；中键拖动环绕查看':mode==='place'?'移动鼠标查看坐标，左键单击放置；中键拖动环绕查看':mode==='rotate'?'拖动彩色圆环旋转物品；中键拖动环绕查看':'拖动手柄缩放；中键拖动环绕查看')+'；按住右键拖动平移视角';canvas.style.cursor=mode==='drag'?'grab':mode==='place'?'crosshair':'default';}
+function setMode(next){
+if(next==='place'&&(!item()||item().role==='table')){toast('请先选中一个可摆放的物品。');return;}
+if(seatViewActive)setSeatViewActive(false);mode=next;for(const el of document.querySelectorAll('[data-mode]')){el.classList.toggle('active',el.dataset.mode===mode);el.setAttribute('aria-pressed',String(el.dataset.mode===mode));}attach();if(mode!=='place')hideSurfacePreview();$('scene-hint').textContent=(mode==='drag'?'直接拖动沿 XZ 平面移动；中键拖动环绕查看':mode==='translate'?'拖动 X / Y / Z 箭头自由移动；中键拖动环绕查看':mode==='place'?'移动鼠标查看坐标，左键单击放置；中键拖动环绕查看':mode==='rotate'?'拖动彩色圆环旋转物品；中键拖动环绕查看':'拖动手柄缩放；中键拖动环绕查看')+'；按住右键拖动平移视角';canvas.style.cursor=mode==='drag'?'grab':mode==='place'?'crosshair':'default';
+}
 function snapshot(){return {selectedId,selectedDrawerId:drawer?.id,drawerOpenings:Object.fromEntries(drawers.map(d=>[d.id,d.opening])),doorOpening:door?.opening??1,items:activeIds.map(id=>{const r=records.get(id);return {id,name:r.name,position:r.root.position.toArray(),rotation:r.root.rotation.toArray(),scale:r.root.scale.toArray(),orientation:r.orientationRoot?.quaternion.toArray(),referenceCategoryId:r.referenceCategoryId,referenceSizeIndex:r.referenceSizeIndex,grounded:r.grounded,surfaceY:r.surfaceY,storage:r.storage?{...r.storage}:null,calibrated:r.calibrated,activeSizeVariantId:r.activeSizeVariantId,sizeVariants:r.sizeVariants.map(variant=>({...variant,dimensions:[...variant.dimensions]})),sizeChartUrl:r.sizeChartUrl,sizeChartName:r.sizeChartName,sizeOcrStatus:r.sizeOcrStatus};})};}
 function historyButtons(){$('undo').disabled=history.index<=0||busy;$('redo').disabled=history.index>=history.entries.length-1||busy;}
 function pruneMonitorMedia(workspace,items){
@@ -482,7 +485,9 @@ canvas.addEventListener('pointerdown',event=>{if(busy)return;if(seatViewActive&&
  pointerDown=null;
  seatLook={pointerId:event.pointerId,lastX:event.clientX};
  controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';return;
- }pointerDown={x:event.clientX,y:event.clientY};gizmoGesture=false;if(mode==='place'&&event.button===0){event.preventDefault();event.stopImmediatePropagation();updateSurfacePreview(event);return;}if(event.button!==0||mode!=='drag')return;const r=hit(event);if(!r)return;event.preventDefault();event.stopImmediatePropagation();select(r.id);point(event);const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-r.root.position.y);const p=raycaster.ray.intersectPlane(plane,new THREE.Vector3());if(!p)return;activeDrag={id:r.id,pointerId:event.pointerId,plane,offset:r.root.position.clone().sub(p)};controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';},true);
+ }pointerDown={x:event.clientX,y:event.clientY,placing:mode==='place'};gizmoGesture=false;
+if(pointerDown.placing&&event.button===0){event.preventDefault();event.stopImmediatePropagation();updateSurfacePreview(event);return;}
+if(event.button!==0||mode!=='drag')return;const r=hit(event);if(!r)return;event.preventDefault();event.stopImmediatePropagation();select(r.id);point(event);const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-r.root.position.y);const p=raycaster.ray.intersectPlane(plane,new THREE.Vector3());if(!p)return;activeDrag={id:r.id,pointerId:event.pointerId,plane,offset:r.root.position.clone().sub(p)};controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';},true);
 canvas.addEventListener('pointermove',event=>{if(!activeDrag||event.pointerId!==activeDrag.pointerId)return;event.preventDefault();event.stopImmediatePropagation();point(event);const p=raycaster.ray.intersectPlane(activeDrag.plane,new THREE.Vector3());if(!p)return;const r=records.get(activeDrag.id);r.root.position.x=p.x+activeDrag.offset.x;r.root.position.z=p.z+activeDrag.offset.z;if(snap){r.root.position.x=Math.round(r.root.position.x);r.root.position.z=Math.round(r.root.position.z);}changed();},true);
 canvas.addEventListener('pointermove',event=>{
  if(!seatLook||event.pointerId!==seatLook.pointerId)return;
@@ -508,7 +513,16 @@ function endSeatLook(event){
  if(event.pointerId!==seatLook?.pointerId)return false;
  event.preventDefault();event.stopImmediatePropagation();finishSeatLook();return true;
 }
-canvas.addEventListener('pointerup',event=>{if(endSeatLook(event)||endDrag(event))return;if(event.button!==0||!pointerDown||gizmoGesture||busy)return;const distance=Math.hypot(event.clientX-pointerDown.x,event.clientY-pointerDown.y);if(distance>=5)return;if(mode==='place'){event.preventDefault();event.stopImmediatePropagation();placeSelected(event);return;}if(table()){point(event);const first=raycaster.intersectObjects(activeIds.map(id=>records.get(id).root),true)[0];if(first?.object.userData.drawerId){drawer=drawers.find(d=>d.id===first.object.userData.drawerId);renderDrawerControls();animateDrawer(drawer.opening>.5?0:1);return;}if(first?.object.userData.doorId){animateDoor(door.opening>.5?0:1);return;}}const r=hit(event);select(r?.id);},true);
+canvas.addEventListener('pointerup',event=>{
+if(endSeatLook(event)||endDrag(event))return;
+if(event.button!==0||!pointerDown||gizmoGesture||busy)return;
+// 只有在落点模式下开始、也在该模式下结束的点击才会放置。
+if(pointerDown.placing!==(mode==='place'))return;
+const distance=Math.hypot(event.clientX-pointerDown.x,event.clientY-pointerDown.y);if(distance>=5)return;
+if(pointerDown.placing){event.preventDefault();event.stopImmediatePropagation();placeSelected(event);return;}
+if(table()){point(event);const first=raycaster.intersectObjects(activeIds.map(id=>records.get(id).root),true)[0];if(first?.object.userData.drawerId){drawer=drawers.find(d=>d.id===first.object.userData.drawerId);renderDrawerControls();animateDrawer(drawer.opening>.5?0:1);return;}if(first?.object.userData.doorId){animateDoor(door.opening>.5?0:1);return;}}
+const r=hit(event);select(r?.id);
+},true);
 canvas.addEventListener('pointercancel',event=>{if(!endSeatLook(event))endDrag(event);},true);
 canvas.addEventListener('lostpointercapture',endSeatLook);
 canvas.addEventListener('dblclick',event=>{const r=hit(event);if(r){select(r.id);focus(r.root);}});
@@ -606,7 +620,7 @@ async function loadRealScene(){
   select(activeIds.find(id=>records.get(id).builtinAsset==='monitor'));home();setViewDistance(560);toast('已载入你的桌子和显示器，可点击落点或使用缩放工具。');
  }catch(error){toast(error.message);}finally{requests.abort();setBusy(false);if(loaded)checkpoint();}
 }
-for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>{if(button.dataset.mode==='place'&&(!item()||item().role==='table')){toast('请先选中一个可摆放的物品。');return;}setMode(button.dataset.mode);};
+for(const button of document.querySelectorAll('[data-mode]'))button.onclick=()=>setMode(button.dataset.mode);
 $('upload-zone').onclick=()=>$('file-input').click();$('import-table').onclick=()=>$('table-input').click();
 $('file-input').onchange=async e=>{await importFiles(e.target.files);e.target.value='';};$('table-input').onchange=async e=>{await importFiles(e.target.files,'table');e.target.value='';};
 let dragDepth=0;document.addEventListener('dragenter',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();dragDepth++;$('drop-overlay').hidden=false;}});document.addEventListener('dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});document.addEventListener('dragleave',e=>{if(e.dataTransfer?.types.includes('Files')){dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$('drop-overlay').hidden=true;}});document.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;$('drop-overlay').hidden=true;if(e.dataTransfer?.files.length)importFiles(e.dataTransfer.files);});
@@ -818,7 +832,13 @@ renderDialog.addEventListener('cancel',event=>{if(imageExporting)event.preventDe
 renderDialog.addEventListener('close',()=>{renderPreview.width=renderPreview.height=0;requestRender();});
 $('render-angle').onchange=updateRenderPreview;$('render-resolution').onchange=updateRenderPreview;
 $('render-save').onclick=async()=>{if(imageExporting)return;imageExporting=true;renderDialog.setAttribute('aria-busy','true');for(const id of ['render-save','render-close','render-angle','render-resolution','render-json'])$(id).disabled=true;$('render-error').hidden=true;$('render-status').textContent='正在按当前场景光照渲染高清 PNG…';let image;try{await new Promise(resolve=>requestAnimationFrame(resolve));const size=RENDER_SIZES.find(size=>size.id===$('render-resolution').value),filename='DeskVerse-'+layouts.id.toUpperCase()+'-'+$('render-angle').value+'-'+size.width+'x'+size.height+'.png';image=captureRender(size.width,size.height);const blob=await new Promise((resolve,reject)=>image.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG 编码失败，请尝试较低分辨率。')),'image/png'));const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('render-status').textContent='已生成 '+size.width+' × '+size.height+' PNG，保留当前灯光与场景效果。';toast('高清效果图已生成：'+filename);}catch(error){renderFailure(error);}finally{if(image)image.width=image.height=0;imageExporting=false;renderDialog.removeAttribute('aria-busy');for(const id of ['render-save','render-close','render-angle','render-resolution','render-json'])$(id).disabled=false;}};
-window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||busy||planDrag||renderDialog.open||$('photo-dialog').open)return;const key=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();restore(e.shiftKey?history.redo():history.undo());return;}if(e.ctrlKey||e.metaKey||e.altKey)return;if({v:'drag',g:'translate',r:'rotate',s:'scale'}[key]){e.preventDefault();setMode({v:'drag',g:'translate',r:'rotate',s:'scale'}[key]);}if(key==='f')focus(item()?.root);if(key==='h')home();if(key==='t')setProjection('top');if(key==='escape'){if(seatViewActive)setSeatViewActive(false);else select(null);}if(key==='delete'||key==='backspace'){e.preventDefault();removeSelected();}});
+window.addEventListener('keydown',e=>{
+if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||busy||planDrag||renderDialog.open||$('photo-dialog').open)return;
+const key=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();restore(e.shiftKey?history.redo():history.undo());return;}if(e.ctrlKey||e.metaKey||e.altKey)return;
+if(key==='q'&&(e.repeat||activeDrag||seatLook||transform.dragging))return;
+const nextMode={v:'drag',g:'translate',q:'place',r:'rotate',s:'scale'}[key];if(nextMode){e.preventDefault();setMode(nextMode);}
+if(key==='f')focus(item()?.root);if(key==='h')home();if(key==='t')setProjection('top');if(key==='escape'){if(seatViewActive)setSeatViewActive(false);else select(null);}if(key==='delete'||key==='backspace'){e.preventDefault();removeSelected();}
+});
 // Public integration API: one source of truth for teammate #4. All numbers use cm/degrees.
 window.deskverse={getState:exportState,select,setTransform(id,patch){if(busy||planDrag)throw new Error('请等待模型加载或二维拖动结束');const r=records.get(id);if(!r||!activeIds.includes(id))throw new Error('Unknown object id');if(r.locked)throw new Error('固定资产不能修改');
  const staged={};for(const key of ['position','rotation','scale']){if(patch[key]!==undefined){const v=patch[key];if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))throw new Error(key+' must contain three finite numbers');if(key==='scale'&&v.some(n=>n<=0||n>100000))throw new Error('Invalid scale');if(key!=='scale'&&v.some(n=>Math.abs(n)>100000))throw new Error('Transform out of range');staged[key]=v;}}
