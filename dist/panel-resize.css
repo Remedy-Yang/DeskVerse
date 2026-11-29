@@ -66,8 +66,25 @@ body.is-resizing-panel * {
 }
 
 @media (width > 1100px) {
+  body:not(.is-focused) {
+    --atelier-left: calc(var(--assets-width) + 40px);
+  }
+
   body:not(.is-focused) .atelier-heading {
-    left: calc(var(--assets-width) + 40px);
+    left: var(--atelier-left);
+  }
+
+  body:not(.is-focused) .topbar {
+    display: grid;
+    /* 顶栏内容距视口左侧 27px（外侧 16px、边框 1px、内边距 10px）。 */
+    grid-template-columns: minmax(max-content, calc(var(--atelier-left) - 27px)) max-content minmax(max-content, 1fr);
+    gap: 0;
+    justify-items: start;
+  }
+
+  body:not(.is-focused) .topbar .header-actions {
+    justify-self: end;
+    margin-inline-start: 16px;
   }
 
   body:not(.is-focused) .viewport-label,
