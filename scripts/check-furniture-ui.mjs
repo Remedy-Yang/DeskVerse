@@ -40,7 +40,7 @@ try{
  for(const id of initial.drawers.map(d=>d.id))await setOpening(id,1);
  assert.ok((await state()).drawers.every(d=>d.opening===1));
  await page.locator('.view-distance summary').click();
- await page.locator('#view-home').click();await page.locator('[data-distance="460"]').click();await page.waitForTimeout(1000);await page.screenshot({path:resolve(output,'all-drawers-open.png'),fullPage:true});
+ await page.locator('#viewport').press('h');await page.locator('[data-distance="460"]').click();await page.waitForTimeout(1000);await page.screenshot({path:resolve(output,'all-drawers-open.png'),fullPage:true});
  for(const id of initial.drawers.map(d=>d.id))await setOpening(id,0);
  await page.locator('#door-close').click();await page.waitForTimeout(600);assert.equal((await state()).doors[0].opening,0);
  await setOpening('left-drawer',1);assert.equal(await opening('left-drawer'),1);assert.equal((await state()).doors[0].opening,1);assert.match(await page.locator('#toast').innerText(),/自动打开/);
@@ -48,7 +48,7 @@ try{
  await page.locator('#door-open').click();await page.waitForTimeout(600);assert.equal((await state()).doors[0].opening,1);
  await page.locator('#seat-view').click();await page.waitForTimeout(250);assert.equal(await page.locator('#seat-view').getAttribute('aria-pressed'),'true');await page.locator('#seat-view').click();assert.equal(await page.locator('#seat-view').getAttribute('aria-pressed'),'false');
  await page.locator('#seat-view').click();await page.keyboard.press('Escape');assert.equal(await page.locator('#seat-view').getAttribute('aria-pressed'),'false');await page.locator('.view-distance summary').click();
- await page.locator('#view-top').click();assert.equal((await state()).view.cameraType,'OrthographicCamera');
+ await page.locator('[data-projection="top"]').click();assert.equal((await state()).view.cameraType,'OrthographicCamera');
  await page.locator('#chair-pull').click();await page.locator('#chair-position-range').fill('-20');await page.locator('#chair-position-range').dispatchEvent('input');const chairAfterPush=(await state()).objects.find(o=>o.name==='椅子');assert.ok(chairAfterPush.position[2]<chair.position[2]+35);
  // Place a real, calibrated mouse into a right drawer and verify X travel.
  await page.locator('#file-input').setInputFiles('models/02-数码外设/鼠标/旧目录版本-待核对/base_basic_pbr.glb');
@@ -62,7 +62,7 @@ try{
  await page.locator('#redo').click();await setOpening('right-drawer-1',1);await page.locator('#drawer-focus').click();await page.screenshot({path:resolve(output,'right-drawer-storage.png'),fullPage:true});
  const result=await page.evaluate(({id,position})=>window.deskverse.setTransform(id,{position}),{id:chair.id,position:blockingPosition});
  assert.equal(result.accepted,true);assert.equal(result.collision.blocked,false);assert.ok(result.collision.detected);assert.deepEqual((await state()).objects.find(o=>o.id===chair.id).position,blockingPosition);await page.locator('#undo').click();
- await page.locator('#view-home').click();await page.locator('[data-distance="460"]').click();await page.waitForTimeout(1800);
+ await page.locator('#viewport').press('h');await page.locator('[data-distance="460"]').click();await page.waitForTimeout(1800);
  await page.screenshot({path:resolve(output,'furniture-desktop.png'),fullPage:true});
  // 画布的截图包含上方的提示浮层，等待它退出后再比较静止画面。
  await page.locator('#toast').waitFor({state:'hidden'});
@@ -71,7 +71,7 @@ try{
  let colored=0,changed=0;const background=frames[0].data.subarray(0,3);for(let i=0;i<frames[0].data.length;i+=4){if(Math.abs(frames[0].data[i]-background[0])+Math.abs(frames[0].data[i+1]-background[1])+Math.abs(frames[0].data[i+2]-background[2])>80)colored++;if(frames.some(frame=>frame.data[i]!==frames[0].data[i]||frame.data[i+1]!==frames[0].data[i+1]||frame.data[i+2]!==frames[0].data[i+2]))changed++;}
  assert.ok(colored>1000);assert.ok(changed/(frames[0].width*frames[0].height)<.001,`Unstable pixels: ${changed}`);
  // Pointer dragging remains free even when warnings are active.
- await page.evaluate(id=>window.deskverse.select(id),chair.id);await page.locator('[data-mode="drag"]').click();await page.locator('#view-focus').click();await page.waitForTimeout(1000);
+ await page.evaluate(id=>window.deskverse.select(id),chair.id);await page.locator('[data-mode="drag"]').click();await page.locator('#viewport').press('f');await page.waitForTimeout(1000);
  const beforeDrag=(await state()).objects.find(o=>o.id===chair.id),rect=await canvas.boundingBox(),x=rect.x+rect.width*.5,y=rect.y+rect.height*.52;
  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+70,y+10,{steps:12});await page.mouse.up();
  const afterDrag=(await state()).objects.find(o=>o.id===chair.id);assert.notDeepEqual(afterDrag.position,beforeDrag.position);assert.deepEqual(afterDrag.dimensionsCm,beforeDrag.dimensionsCm);
