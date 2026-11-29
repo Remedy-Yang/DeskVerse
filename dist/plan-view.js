@@ -66,7 +66,7 @@ function markDragging(svg,state){
 function planState(svg){
  let state=planStates.get(svg);if(state)return state;
  const document=svg.ownerDocument,keyboardTarget=document.defaultView||document;
- state={onSelect:null,dragCallbacks:null,projection:null,gesture:null,clickCandidate:null,suppressClick:false,touchAction:svg.style.touchAction,
+ state={onSelect:null,dragCallbacks:null,projection:null,gesture:null,clickCandidate:null,suppressClick:false,
   nodes:planNodes(document),objects:new Map(),supports:new Map(),hasSurface:null,revision:0,draggingGroup:null};
  planStates.set(svg,state);
  const finish=cancelled=>{
@@ -78,7 +78,6 @@ function planState(svg){
   markDragging(svg,state);
   try{if(svg.hasPointerCapture(gesture.pointerId))svg.releasePointerCapture(gesture.pointerId);}catch{}
   if(gesture.started)gesture.callbacks.onEnd(gesture.id,cancelled);
-  if(gesture.started||document.activeElement===document.body||svg.contains(document.activeElement))focusObject(svg,gesture.id);
  };
  const escape=event=>{
   if(event.key!=='Escape'||!state.gesture)return;
@@ -101,8 +100,9 @@ function planState(svg){
  svg.addEventListener('pointerdown',event=>{
   if(state.gesture||event.button!==0||event.isPrimary===false)return;
   state.clickCandidate=null;state.suppressClick=false;
-  const id=objectId(svg,event.target),item=state.objects.get(id)?.item,callbacks=state.dragCallbacks;
-  if(!item||!state.projection||!callbacks)return;
+  const id=objectId(svg,event.target),entry=state.objects.get(id),callbacks=state.dragCallbacks;
+  if(!entry?.draggable||event.target!==entry.polygon||!state.projection||!callbacks)return;
+  const {item}=entry;
   const ctm=svg.getScreenCTM();if(!ctm)return;
   let inverse;try{inverse=ctm.inverse();}catch{return;}
   if(![inverse.a,inverse.b,inverse.c,inverse.d,inverse.e,inverse.f].every(Number.isFinite))return;
@@ -111,6 +111,8 @@ function planState(svg){
   state.gesture={id:item.id,pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY,inverse,origin:point.matrixTransform(inverse),projection:state.projection,callbacks,started:false,dx:0,dz:0};
   try{svg.setPointerCapture(event.pointerId);}catch{state.gesture=null;return;}
   keyboardTarget.addEventListener('keydown',escape,true);event.preventDefault();
+  // 鼠标可从按下的位置获得键盘焦点，触摸拖动结束时不移动焦点。
+  if(event.pointerType==='mouse')focusObject(svg,item.id);
  });
  svg.addEventListener('pointermove',move);
  svg.addEventListener('pointerup',event=>{
@@ -125,7 +127,8 @@ function planState(svg){
   const id=objectId(svg,event.target)??state.clickCandidate;state.clickCandidate=null;
   const item=state.objects.get(String(id))?.item;
   if(!item)return;
-  state.onSelect(item.id);focusObject(svg,item.id);
+  state.onSelect(item.id);
+  if(event.pointerType!=='touch')focusObject(svg,item.id);
  });
  svg.addEventListener('keydown',event=>{
   if(state.gesture||event.key!=='Enter'&&event.key!==' ')return;
@@ -151,11 +154,11 @@ function projectionFor(surface,items,supports){
 }
 
 function renderItem(entry,item,projection,conflicts,description){
- const {node,title,polygon,label}=entry;
+ const {node,title,polygon,label,draggable}=entry;
  setAttribute(node,'aria-label',`${item.name}${item.selected?'，已选中':''}`);
  setAttribute(node,'aria-pressed',item.selected?'true':'false');setAttribute(node,'aria-description',description);
  setText(title,`${item.name} · ${item.scope==='desktop'?'桌面':item.scope==='drawer'?'抽屉':item.scope==='floor'?'地面':'支撑面未知'}`);
- setAttribute(polygon,'class','plan-item'+(item.selected?' selected':'')+(conflicts.has(item.id)||item.selected&&conflicts.size?' conflict':''));
+ setAttribute(polygon,'class','plan-item'+(draggable?' is-draggable':'')+(item.selected?' selected':'')+(conflicts.has(item.id)||item.selected&&conflicts.size?' conflict':''));
  let points='',minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
  for(const [x,z] of item.polygon){
   const px=x*projection.scale+projection.offsetX,pz=z*projection.scale+projection.offsetZ;
@@ -176,7 +179,6 @@ export function renderPlan(svg,report,onSelect,dragCallbacks=null){
  const focusedId=objectId(svg,document.activeElement),revision=++state.revision;
  state.onSelect=onSelect;state.dragCallbacks=dragCallbacks;
  setAttribute(svg,'data-plan-draggable',Boolean(dragCallbacks));
- const touchAction=dragCallbacks?'none':state.touchAction;if(svg.style.touchAction!==touchAction)svg.style.touchAction=touchAction;
  setAttribute(svg,'aria-description',dragCallbacks?'点击或按 Enter、空格选中物品；拖动物品沿 XZ 平面移动并保持高度，按 Escape 取消拖动。':'点击或按 Enter、空格选中物品。');
  setAttribute(svg,'viewBox','0 0 360 240');
  const hasSurface=Boolean(report?.surface);
@@ -213,7 +215,8 @@ export function renderPlan(svg,report,onSelect,dragCallbacks=null){
  removeStale(supports,revision);
 
  const conflicts=new Set(selected?.conflict.ids||[]);
- const description=dragCallbacks?'按 Enter 或空格选中；拖动可沿 XZ 平面移动，保持高度；Escape 取消拖动。':'按 Enter 或空格选中。';
+ const selectDescription='按 Enter 或空格选中。';
+ const dragDescription='按 Enter 或空格选中；拖动可沿 XZ 平面移动，保持高度；Escape 取消拖动。';
  for(const item of items){
   if(!item.polygon.length)continue;
   const id=String(item.id);let entry=objects.get(id);
@@ -222,7 +225,9 @@ export function renderPlan(svg,report,onSelect,dragCallbacks=null){
    const title=element(document,'title'),polygon=element(document,'polygon'),label=element(document,'text',{'text-anchor':'middle'});
    node.append(title,polygon);entry={node,title,polygon,label,item,revision};objects.set(id,entry);
   }
-  entry.item=item;entry.revision=revision;renderItem(entry,item,projection,conflicts,description);
+  entry.item=item;entry.revision=revision;
+  entry.draggable=Boolean(dragCallbacks?.canStart(item.id));
+  renderItem(entry,item,projection,conflicts,entry.draggable?dragDescription:selectDescription);
   placeAfter(previous,entry.node);previous=entry.node;
  }
  removeStale(objects,revision);

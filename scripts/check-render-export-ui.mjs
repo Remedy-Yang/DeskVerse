@@ -88,7 +88,7 @@ try{
  const state=()=>readState(page);
 await page.locator('[data-panel-tab="lighting"]').click();await page.selectOption('#lighting-preset','dorm-day');await setLightingRange(page,'lighting-intensity',100);await setLightingRange(page,'lighting-warmth',0);
  await page.locator('[data-projection="perspective"]').click();
- await page.locator('#view-home').click();await page.locator('.view-distance summary').click();await setLightingRange(page,'view-distance-range',560);await page.locator('.view-distance summary').click();
+ await page.locator('#viewport').press('h');await page.locator('.view-distance summary').click();await setLightingRange(page,'view-distance-range',560);await page.locator('.view-distance summary').click();
  const initial=await state();assert.equal(initial.workspace.id,'a');assert.equal(initial.view.mode,'perspective');assert.equal(initial.lighting.preset,'dorm-day');
  const initialHistory=await historyState(page);
  // 既有布局导出仍须是真实 JSON，且不能改变当前方案。
@@ -121,7 +121,7 @@ assert.ok(Math.abs(nightPng.raster.meanLuma-nightRaster.meanLuma)<5,'预览和�
 console.log('Downloaded PNG lighting:',JSON.stringify({dayMeanLuma:dayPng.raster.meanLuma,nightMeanLuma:nightPng.raster.meanLuma,nightPreviewMeanLuma:nightRaster.meanLuma}));
 await page.screenshot({path:resolve(output,'night-right-adjusted.png'),fullPage:true});assert.deepEqual(canonicalState(await state()),canonicalState(nightBefore));await closeRender(page);assert.deepEqual(canonicalState(await state()),canonicalState(nightBefore));
  // 当前相机切到正交俯视后，渲染 JSON 仍保留相机和对象，不污染工作区历史。
-await page.locator('#view-top').click();await page.waitForFunction(()=>window.deskverse.getState().view.mode==='top');const topBefore=await state();await openRender(page);const topJson=await readRenderJson(page);assert.equal(topJson.view.mode,'top');assert.deepEqual(canonicalState(topJson),canonicalState(topBefore));await closeRender(page);assert.deepEqual(canonicalState(await state()),canonicalState(topBefore));
+await page.locator('[data-projection="top"]').click();await page.waitForFunction(()=>window.deskverse.getState().view.mode==='top');const topBefore=await state();await openRender(page);const topJson=await readRenderJson(page);assert.equal(topJson.view.mode,'top');assert.deepEqual(canonicalState(topJson),canonicalState(topBefore));await closeRender(page);assert.deepEqual(canonicalState(await state()),canonicalState(topBefore));
 // 椅子近景是当前相机的合法构图，即使部分场景在相机后方也不能被强行改成全景。
 await page.locator('[data-projection="perspective"]').click();await page.locator('.view-distance summary').click();await page.locator('#seat-view').click();await page.waitForFunction(()=>document.getElementById('seat-view').getAttribute('aria-pressed')==='true');const seatedBefore=await state();await openRender(page);await page.selectOption('#render-angle','current');await page.waitForTimeout(180);const seatedRaster=await previewPixels(page);assert.equal(seatedRaster.width,960);assert.equal(seatedRaster.height,540);assert.equal(seatedRaster.readable,true);assert.ok(seatedRaster.nonUniform>150);const seatedJson=await readRenderJson(page);assert.deepEqual(canonicalState(seatedJson),canonicalState(seatedBefore));await page.screenshot({path:resolve(output,'current-seated.png'),fullPage:true});await closeRender(page);assert.deepEqual(canonicalState(await state()),canonicalState(seatedBefore));await page.locator('#seat-view').click();
  // B 方案导出使用独立文件名和独立布局。
