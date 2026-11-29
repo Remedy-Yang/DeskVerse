@@ -50,3 +50,12 @@ test('Layout upload names reserve original filenames and share names only for th
   ['instance',['Chair (2) (3).glb']]
  ]);
 });
+
+test('Layout upload names preserve case-distinct originals and reserve both against aliases',()=>{
+ const names=layoutUploadNames(new Map([
+  ['upper',{sourceFile:'Seat.glb',modelName:'Seat'}],
+  ['lower',{sourceFile:'seat.glb',modelName:'seat'}],
+  ['other',{sourceFile:'other.glb',modelName:'SEAT'}]
+ ]));
+ assert.deepEqual([...names.values()],[['Seat.glb'],['seat.glb'],['other.glb','SEAT (2).glb']]);
+});

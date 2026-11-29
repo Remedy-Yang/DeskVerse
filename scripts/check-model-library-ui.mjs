@@ -166,6 +166,20 @@ try{
  await input.setInputFiles([collision,...originals,{...secondSeat,name:'Seat (2) (3).glb'}]);
  await importedCount(6);
  assert.deepEqual(await currentModels(),collisionModels);
+ // 大小写不同的原件不能互相代替，且同时提供两份时应分别恢复。
+ await page.reload();await importedCount(3);
+ const capitalFile={...firstFile,name:'Case.glb'},lowerFile={...secondFile,name:'case.glb'};
+ await localInput.setInputFiles(capitalFile);await importedCount(4);
+ const capitalOnly=await downloadLayout();
+ await localInput.setInputFiles(lowerFile);await importedCount(5);
+ const caseDistinct=await downloadLayout(),caseModels=await currentModels();
+ await page.reload();await importedCount(3);
+ await input.setInputFiles([capitalOnly,lowerFile]);
+ await page.getByRole('status').filter({hasText:'缺少模型「Case」'}).waitFor({timeout:8000});
+ assert.equal((await currentModels()).length,3);
+ await input.setInputFiles([caseDistinct,lowerFile,capitalFile]);
+ await importedCount(5);
+ assert.deepEqual(await currentModels(),caseModels);
  assert.deepEqual(errors,[]);
  console.log('Model library UI passed: keyboard filters, model aliases, Lenovo placement and layout recovery with colliding file names.');
 }finally{await browser.close();}

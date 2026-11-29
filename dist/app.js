@@ -686,8 +686,8 @@ async function importLayout(files){
   const uploadNames=layoutUploadNames(customModels);
   for(const file of list){
    if(!/\.glb$/i.test(file.name))continue;
-   const name=file.name.toLowerCase(),matches=uploads.get(name)||[];
-   matches.push(file);uploads.set(name,matches);
+   const matches=uploads.get(file.name)||[];
+   matches.push(file);uploads.set(file.name,matches);
   }
   for(const object of state.objects){
    const legacy=legacyModel(object),descriptor=object.modelKey!==undefined?state.models[object.modelKey]:legacy,key=object.modelKey??legacy.key;
@@ -719,8 +719,8 @@ async function importLayout(files){
      if(!buffer){
       const names=uploadNames.get(key),expected=names[0];
       // 原文件名优先。只有未提供对应原件时，才读取该资源专用的别名副本。
-      const selectedName=names.find(name=>uploads.has(name.toLowerCase()));
-      const matching=selectedName?uploads.get(selectedName.toLowerCase()):[];
+      const selectedName=names.find(name=>uploads.has(name));
+      const matching=selectedName?uploads.get(selectedName):[];
       if(matching.length>1)throw new Error('存在同名 GLB，请只选择一个：'+selectedName);
       if(matching[0]){
        if(matching[0].size>MAX_FILE_SIZE)throw new Error('模型超过 80 MB。');buffer=await matching[0].arrayBuffer();

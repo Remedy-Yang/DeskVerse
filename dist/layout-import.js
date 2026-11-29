@@ -19,14 +19,14 @@ export function layoutUploadNames(models){
   if(!resource){
    const original=sourceFile.split(/[\\/]/).at(-1),alias=modelName?modelName+'.glb':original;
    resource={original,alias,names:[]};resources.set(identity,resource);
-   const filename=original.toLowerCase(),owners=originals.get(filename)||[];
-   owners.push(resource);originals.set(filename,owners);
+   const owners=originals.get(original)||[];
+   owners.push(resource);originals.set(original,owners);
   }
   byKey.set(key,resource.names);
  }
- const reserved=new Set(originals.keys());
+ const reserved=new Set(Array.from(originals.keys(),name=>name.toLowerCase()));
  for(const [filename,owners] of originals){
-  const preferred=owners.length===1?owners:owners.filter(resource=>resource.alias.toLowerCase()===filename);
+  const preferred=owners.length===1?owners:owners.filter(resource=>resource.alias===filename);
   if(preferred.length===1)preferred[0].names.push(preferred[0].original);
  }
  const collisions=[];
