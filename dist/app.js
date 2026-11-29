@@ -485,7 +485,9 @@ canvas.addEventListener('pointerdown',event=>{if(busy)return;if(seatViewActive&&
  pointerDown=null;
  seatLook={pointerId:event.pointerId,lastX:event.clientX};
  controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';return;
- }pointerDown={x:event.clientX,y:event.clientY};gizmoGesture=false;if(mode==='place'&&event.button===0){event.preventDefault();event.stopImmediatePropagation();updateSurfacePreview(event);return;}if(event.button!==0||mode!=='drag')return;const r=hit(event);if(!r)return;event.preventDefault();event.stopImmediatePropagation();select(r.id);point(event);const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-r.root.position.y);const p=raycaster.ray.intersectPlane(plane,new THREE.Vector3());if(!p)return;activeDrag={id:r.id,pointerId:event.pointerId,plane,offset:r.root.position.clone().sub(p)};controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';},true);
+ }pointerDown={x:event.clientX,y:event.clientY,placing:mode==='place'};gizmoGesture=false;
+if(pointerDown.placing&&event.button===0){event.preventDefault();event.stopImmediatePropagation();updateSurfacePreview(event);return;}
+if(event.button!==0||mode!=='drag')return;const r=hit(event);if(!r)return;event.preventDefault();event.stopImmediatePropagation();select(r.id);point(event);const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-r.root.position.y);const p=raycaster.ray.intersectPlane(plane,new THREE.Vector3());if(!p)return;activeDrag={id:r.id,pointerId:event.pointerId,plane,offset:r.root.position.clone().sub(p)};controls.enabled=false;canvas.setPointerCapture(event.pointerId);canvas.style.cursor='grabbing';},true);
 canvas.addEventListener('pointermove',event=>{if(!activeDrag||event.pointerId!==activeDrag.pointerId)return;event.preventDefault();event.stopImmediatePropagation();point(event);const p=raycaster.ray.intersectPlane(activeDrag.plane,new THREE.Vector3());if(!p)return;const r=records.get(activeDrag.id);r.root.position.x=p.x+activeDrag.offset.x;r.root.position.z=p.z+activeDrag.offset.z;if(snap){r.root.position.x=Math.round(r.root.position.x);r.root.position.z=Math.round(r.root.position.z);}changed();},true);
 canvas.addEventListener('pointermove',event=>{
  if(!seatLook||event.pointerId!==seatLook.pointerId)return;
@@ -511,7 +513,16 @@ function endSeatLook(event){
  if(event.pointerId!==seatLook?.pointerId)return false;
  event.preventDefault();event.stopImmediatePropagation();finishSeatLook();return true;
 }
-canvas.addEventListener('pointerup',event=>{if(endSeatLook(event)||endDrag(event))return;if(event.button!==0||!pointerDown||gizmoGesture||busy)return;const distance=Math.hypot(event.clientX-pointerDown.x,event.clientY-pointerDown.y);if(distance>=5)return;if(mode==='place'){event.preventDefault();event.stopImmediatePropagation();placeSelected(event);return;}if(table()){point(event);const first=raycaster.intersectObjects(activeIds.map(id=>records.get(id).root),true)[0];if(first?.object.userData.drawerId){drawer=drawers.find(d=>d.id===first.object.userData.drawerId);renderDrawerControls();animateDrawer(drawer.opening>.5?0:1);return;}if(first?.object.userData.doorId){animateDoor(door.opening>.5?0:1);return;}}const r=hit(event);select(r?.id);},true);
+canvas.addEventListener('pointerup',event=>{
+if(endSeatLook(event)||endDrag(event))return;
+if(event.button!==0||!pointerDown||gizmoGesture||busy)return;
+// 只有在落点模式下开始、也在该模式下结束的点击才会放置。
+if(pointerDown.placing!==(mode==='place'))return;
+const distance=Math.hypot(event.clientX-pointerDown.x,event.clientY-pointerDown.y);if(distance>=5)return;
+if(pointerDown.placing){event.preventDefault();event.stopImmediatePropagation();placeSelected(event);return;}
+if(table()){point(event);const first=raycaster.intersectObjects(activeIds.map(id=>records.get(id).root),true)[0];if(first?.object.userData.drawerId){drawer=drawers.find(d=>d.id===first.object.userData.drawerId);renderDrawerControls();animateDrawer(drawer.opening>.5?0:1);return;}if(first?.object.userData.doorId){animateDoor(door.opening>.5?0:1);return;}}
+const r=hit(event);select(r?.id);
+},true);
 canvas.addEventListener('pointercancel',event=>{if(!endSeatLook(event))endDrag(event);},true);
 canvas.addEventListener('lostpointercapture',endSeatLook);
 canvas.addEventListener('dblclick',event=>{const r=hit(event);if(r){select(r.id);focus(r.root);}});
@@ -824,6 +835,7 @@ $('render-save').onclick=async()=>{if(imageExporting)return;imageExporting=true;
 window.addEventListener('keydown',e=>{
 if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||busy||planDrag||renderDialog.open||$('photo-dialog').open)return;
 const key=e.key.toLowerCase();if((e.ctrlKey||e.metaKey)&&key==='z'){e.preventDefault();restore(e.shiftKey?history.redo():history.undo());return;}if(e.ctrlKey||e.metaKey||e.altKey)return;
+if(key==='q'&&(e.repeat||activeDrag||seatLook||transform.dragging))return;
 const nextMode={v:'drag',g:'translate',q:'place',r:'rotate',s:'scale'}[key];if(nextMode){e.preventDefault();setMode(nextMode);}
 if(key==='f')focus(item()?.root);if(key==='h')home();if(key==='t')setProjection('top');if(key==='escape'){if(seatViewActive)setSeatViewActive(false);else select(null);}if(key==='delete'||key==='backspace'){e.preventDefault();removeSelected();}
 });
