@@ -1190,7 +1190,7 @@
     {
       "id": "b2f9dcf1-3669-4e7c-8e57-7063f50b4ea9",
       "name": "灯带",
-      "sourceFile": "/models/03-照明/灯带/灯带.glb",
+      "sourceFile": "/models/03-照明/灯带.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1246,7 +1246,7 @@
     {
       "id": "99a665d7-7e6b-4b64-a71a-3dc0667d7d96",
       "name": "立灯",
-      "sourceFile": "/models/03-照明/立灯/立灯.glb",
+      "sourceFile": "/models/03-照明/立灯.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1302,7 +1302,7 @@
     {
       "id": "b927be72-b265-4fd6-b779-ce4fc85ccc6e",
       "name": "显示器支架",
-      "sourceFile": "/models/02-数码外设/显示器支架/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/显示器支架.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1358,7 +1358,7 @@
     {
       "id": "2235d221-7d84-4ef5-9e71-60835097dcc5",
       "name": "笔记本",
-      "sourceFile": "/models/02-数码外设/笔记本/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/笔记本.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1414,7 +1414,7 @@
     {
       "id": "75ee1174-b6ae-42ed-b403-d9a69a4cbdfb",
       "name": "键盘",
-      "sourceFile": "/models/02-数码外设/键盘/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/键盘.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1470,7 +1470,7 @@
     {
       "id": "97158d18-d7bc-4d94-beee-8057b59625ff",
       "name": "手柄",
-      "sourceFile": "/models/02-数码外设/手柄/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/手柄.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1526,7 +1526,7 @@
     {
       "id": "856cac68-7769-41b5-a035-e6495a4cf7b7",
       "name": "手机",
-      "sourceFile": "/models/02-数码外设/手机/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/手机.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1582,7 +1582,7 @@
     {
       "id": "0d385f4a-e623-4567-bd2f-f301ce717f56",
       "name": "鼠标",
-      "sourceFile": "/models/02-数码外设/鼠标/旧目录版本-待核对/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/鼠标.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1638,7 +1638,7 @@
     {
       "id": "3e83e083-4c88-4a54-98ae-7cfd5bc64680",
       "name": "相机",
-      "sourceFile": "/models/02-数码外设/相机/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/相机.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1694,7 +1694,7 @@
     {
       "id": "fc5dfb31-a9c7-4302-baba-1b3c43d9a2f7",
       "name": "耳机",
-      "sourceFile": "/models/02-数码外设/耳机/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/耳机.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1750,7 +1750,7 @@
     {
       "id": "0e1fdce3-535f-4488-bb42-aab16cc38706",
       "name": "冰红茶",
-      "sourceFile": "/models/02-数码外设/鼠标/压缩包版本/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/冰红茶.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1806,7 +1806,7 @@
     {
       "id": "3d7a4b1b-3f83-4e88-977b-e6afb7a8ad28",
       "name": "立灯",
-      "sourceFile": "/models/03-照明/立灯/立灯.glb",
+      "sourceFile": "/models/03-照明/立灯.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1862,7 +1862,7 @@
     {
       "id": "2825331f-be53-4dd8-9845-cce2156a1938",
       "name": "手办",
-      "sourceFile": "/models/04-生活摆件/手办/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/手办.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1918,7 +1918,7 @@
     {
       "id": "8e977c62-b03f-4b9a-b04a-2f720655b430",
       "name": "假书",
-      "sourceFile": "/models/04-生活摆件/假书/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/假书.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -1974,7 +1974,7 @@
     {
       "id": "a3b789df-88b4-4c69-bbc8-38d4e5320a1d",
       "name": "假书",
-      "sourceFile": "/models/04-生活摆件/假书/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/假书.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -2030,7 +2030,7 @@
     {
       "id": "2e2a1a8e-7cc7-41ce-8ee1-18ffd2141f52",
       "name": "杯子",
-      "sourceFile": "/models/04-生活摆件/杯子/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/杯子.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -2086,7 +2086,7 @@
     {
       "id": "17f20394-e99e-48f0-b24b-0229fe2bb6f2",
       "name": "小摆件",
-      "sourceFile": "/models/04-生活摆件/小摆件/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/小摆件.glb",
       "role": "item",
       "demo": false,
       "locked": false,
@@ -2178,7 +2178,7 @@
       "modelName": "显示器"
     },
     "b2f9dcf1-3669-4e7c-8e57-7063f50b4ea9": {
-      "sourceFile": "/models/03-照明/灯带/灯带.glb",
+      "sourceFile": "/models/03-照明/灯带.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2190,7 +2190,7 @@
       "modelName": "灯带"
     },
     "99a665d7-7e6b-4b64-a71a-3dc0667d7d96": {
-      "sourceFile": "/models/03-照明/立灯/立灯.glb",
+      "sourceFile": "/models/03-照明/立灯.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2202,7 +2202,7 @@
       "modelName": "立灯"
     },
     "b927be72-b265-4fd6-b779-ce4fc85ccc6e": {
-      "sourceFile": "/models/02-数码外设/显示器支架/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/显示器支架.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2213,7 +2213,7 @@
       "modelName": "显示器支架"
     },
     "2235d221-7d84-4ef5-9e71-60835097dcc5": {
-      "sourceFile": "/models/02-数码外设/笔记本/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/笔记本.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2224,7 +2224,7 @@
       "modelName": "笔记本"
     },
     "75ee1174-b6ae-42ed-b403-d9a69a4cbdfb": {
-      "sourceFile": "/models/02-数码外设/键盘/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/键盘.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2240,7 +2240,7 @@
       "modelName": "键盘"
     },
     "97158d18-d7bc-4d94-beee-8057b59625ff": {
-      "sourceFile": "/models/02-数码外设/手柄/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/手柄.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2251,7 +2251,7 @@
       "modelName": "手柄"
     },
     "856cac68-7769-41b5-a035-e6495a4cf7b7": {
-      "sourceFile": "/models/02-数码外设/手机/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/手机.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2262,7 +2262,7 @@
       "modelName": "手机"
     },
     "0d385f4a-e623-4567-bd2f-f301ce717f56": {
-      "sourceFile": "/models/02-数码外设/鼠标/旧目录版本-待核对/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/鼠标.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2273,7 +2273,7 @@
       "modelName": "鼠标"
     },
     "3e83e083-4c88-4a54-98ae-7cfd5bc64680": {
-      "sourceFile": "/models/02-数码外设/相机/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/相机.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2284,7 +2284,7 @@
       "modelName": "相机"
     },
     "fc5dfb31-a9c7-4302-baba-1b3c43d9a2f7": {
-      "sourceFile": "/models/02-数码外设/耳机/base_basic_pbr.glb",
+      "sourceFile": "/models/02-数码外设/耳机.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2295,7 +2295,7 @@
       "modelName": "耳机"
     },
     "0e1fdce3-535f-4488-bb42-aab16cc38706": {
-      "sourceFile": "/models/02-数码外设/鼠标/压缩包版本/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/冰红茶.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2306,7 +2306,7 @@
       "modelName": "冰红茶"
     },
     "3d7a4b1b-3f83-4e88-977b-e6afb7a8ad28": {
-      "sourceFile": "/models/03-照明/立灯/立灯.glb",
+      "sourceFile": "/models/03-照明/立灯.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2318,7 +2318,7 @@
       "modelName": "立灯"
     },
     "2825331f-be53-4dd8-9845-cce2156a1938": {
-      "sourceFile": "/models/04-生活摆件/手办/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/手办.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2329,7 +2329,7 @@
       "modelName": "手办"
     },
     "8e977c62-b03f-4b9a-b04a-2f720655b430": {
-      "sourceFile": "/models/04-生活摆件/假书/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/假书.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2340,7 +2340,7 @@
       "modelName": "假书"
     },
     "a3b789df-88b4-4c69-bbc8-38d4e5320a1d": {
-      "sourceFile": "/models/04-生活摆件/假书/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/假书.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2351,7 +2351,7 @@
       "modelName": "假书"
     },
     "2e2a1a8e-7cc7-41ce-8ee1-18ffd2141f52": {
-      "sourceFile": "/models/04-生活摆件/杯子/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/杯子.glb",
       "role": "item",
       "builtin": null,
       "options": {
@@ -2362,7 +2362,7 @@
       "modelName": "杯子"
     },
     "17f20394-e99e-48f0-b24b-0229fe2bb6f2": {
-      "sourceFile": "/models/04-生活摆件/小摆件/base_basic_pbr.glb",
+      "sourceFile": "/models/04-生活摆件/小摆件.glb",
       "role": "item",
       "builtin": null,
       "options": {

@@ -665,7 +665,11 @@ async function importLayout(files){
  if(!list.length)return;
  if(jsonFiles.length!==1){toast('请选择一个布局 JSON；旧版布局可同时选择所需的原始 GLB。');return;}
  const staged=[],groups=new Map(),sharedSources=new Map(),customBuffers=new Map();let committed=false;
- const catalogByPath=new Map(MODEL_ASSETS.map(asset=>[asset.path,asset]));
+ const catalogByPath=new Map();
+ for(const asset of MODEL_ASSETS){
+  catalogByPath.set(asset.path,asset);
+  if(asset.previousPath)catalogByPath.set(asset.previousPath,asset);
+ }
  // 布局只能引用目录中已知的路径；名称相同的本地模型仍按原文件恢复。
  const assetFor=descriptor=>Object.hasOwn(LAYOUT_ASSETS,descriptor.builtin)?LAYOUT_ASSETS[descriptor.builtin]:catalogByPath.get(descriptor.sourceFile);
  const pathFor=asset=>asset?new URL(asset.file?'./assets/'+asset.file:asset.path,document.baseURI).href:null;
@@ -735,7 +739,7 @@ async function importLayout(files){
      if(canCloneModelScene(scene))shared.template=scene;
      else{shared.template=null;releaseModelResources([scene]);}
     }
-    prepared=await prepareBuffer(buffer,descriptor.sourceFile,descriptor.role,{...options,includeChair:true},descriptor.role==='item'?shared?.template:null);
+    prepared=await prepareBuffer(buffer,asset?.path??descriptor.sourceFile,descriptor.role,{...options,includeChair:true},descriptor.role==='item'?shared?.template:null);
     if(!path)customBuffers.set(prepared.record,{buffer,identity:customIdentity});
     prepared.record.layoutSource.modelName=descriptor.modelName;
     staged.push(prepared.record,...prepared.children);groups.set(key,prepared);

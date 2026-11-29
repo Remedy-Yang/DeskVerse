@@ -9,7 +9,7 @@ import {colliders} from '../dist/collision.js';
 
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-5,`${actual} ≠ ${expected}`);
 async function load(name){
- const bytes=await readFile(new URL(`../models/03-照明/${name}/${name}.glb`,import.meta.url));
+ const bytes=await readFile(new URL(`../models/03-照明/${name}.glb`,import.meta.url));
  return (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')).scene;
 }
 for(const [name,profileId,targetSize,materialName,color] of [
