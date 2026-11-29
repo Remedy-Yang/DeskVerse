@@ -11,8 +11,9 @@ try {
   window.monitorVideos=[];
   const createUrl=URL.createObjectURL.bind(URL),revokeUrl=URL.revokeObjectURL.bind(URL);
   window.monitorBlobUrls=new Set();
-  URL.createObjectURL=blob=>{const url=createUrl(blob);if(blob instanceof File&&blob.type==='video/mp4')window.monitorBlobUrls.add(url);return url;};
-  URL.revokeObjectURL=url=>{window.monitorBlobUrls.delete(url);revokeUrl(url);};
+  window.demoBlobUrls=new Set();
+  URL.createObjectURL=blob=>{const url=createUrl(blob);if(blob.type==='video/mp4')(blob instanceof File?window.monitorBlobUrls:window.demoBlobUrls).add(url);return url;};
+  URL.revokeObjectURL=url=>{window.monitorBlobUrls.delete(url);window.demoBlobUrls.delete(url);revokeUrl(url);};
   const OriginalImage=window.Image;
   window.Image=class extends OriginalImage {
    set src(url){
@@ -26,6 +27,12 @@ try {
    if(name==='video')window.monitorVideos.push(element);
    return element;
   };
+ });
+ let allowDemoDownload;
+ let demoDownloadAllowed=new Promise(resolve=>{allowDemoDownload=resolve;});
+ await page.route('**/assets/monitor-loop.mp4',async route=>{
+  if(route.request().resourceType()==='fetch')await demoDownloadAllowed;
+  await route.continue();
  });
  await page.goto(process.env.DESKVERSE_URL||'http://127.0.0.1:8002');
  await page.waitForFunction(()=>window.deskverse?.getState().objects.some(o=>o.sourceFile==='monitor_demo.glb')&&document.getElementById('loading').hidden);
@@ -42,11 +49,26 @@ try {
   await text('monitor-video-name',name);
  };
  await select();
+ await page.waitForFunction(()=>window.monitorVideos.some(video=>!video.paused&&video.currentTime>.1),null,{timeout:5000});
+ allowDemoDownload();
  await control('暂停').click();
  await progress.scrollIntoViewIfNeeded();
  await progress.click({position:{x:Math.floor((await progress.boundingBox()).width*.5),y:12}});
  await page.waitForFunction(()=>window.monitorVideos.some(video=>!video.seeking&&video.currentTime>video.duration*.4&&video.currentTime<video.duration*.6));
+ // 首次切到 B 时，演示片必须从复制的时间开始，下载等待期间不能从头播放。
+ demoDownloadAllowed=new Promise(resolve=>{allowDemoDownload=resolve;});
+ await control('播放').click();
+ await switchTo('b');
+ await text('monitor-video-status','正在定位视频…');
+ await control('播放').waitFor();
+ assert.equal(await page.evaluate(()=>window.monitorVideos.at(-1).paused),true);
+ allowDemoDownload();
+ await control('暂停').waitFor();
+ await page.waitForFunction(()=>window.monitorVideos.at(-1).currentTime>11);
+ await page.locator('#monitor-wallpaper').click();
+ await switchTo('a');
  await chooseVideo('方案 A.mp4');
+ await page.waitForFunction(()=>window.demoBlobUrls.size===0);
  await page.evaluate(id=>window.deskverse.setTransform(id,{rotation:[96,0,0],grounded:true}),monitor);
  const bounds=await page.evaluate(id=>window.deskverse.getState().objects.find(o=>o.id===id).worldBoundsCm,monitor);
  await control('暂停').waitFor();
@@ -96,9 +118,16 @@ try {
  const draggedTime=await mediaTime();
  await progress.press('ArrowLeft');
  assert.ok(await mediaTime()<draggedTime);
+ assert.match(await progress.getAttribute('aria-valuetext'),/\.\d \/ /);
  await control('播放').click();
  await control('暂停').waitFor();
  await page.waitForFunction(previous=>window.monitorVideos.findLast(video=>video.src.startsWith('blob:')).currentTime>previous+.15,draggedTime);
+ await page.mouse.move(track.x+track.width*.4,track.y+track.height*.5);
+ await page.mouse.down();
+ const heldTime=Number(await progress.inputValue());
+ await page.waitForFunction(time=>window.monitorVideos.findLast(video=>video.src.startsWith('blob:')).currentTime>time+.45,heldTime);
+ await page.mouse.up();
+ assert.ok(Math.abs(await mediaTime()-heldTime)<.4,'Releasing a held drag should use the thumb position');
  await control('暂停').click();
  await control('播放').waitFor();
  await progress.focus();
@@ -124,8 +153,9 @@ try {
  await switchTo('b');
  await text('monitor-video-name','默认壁纸');
  await page.locator('#monitor-demo-video').click();
+ await control('暂停').waitFor();
  await text('monitor-video-name','DeskVerse 演示片');
- await page.evaluate(()=>{window.monitorVideos.findLast(video=>video.src.startsWith('blob:')&&!window.monitorBlobUrls.has(video.src)).src='data:video/mp4,broken';});
+ await page.evaluate(()=>{window.monitorVideos.findLast(video=>video.src.endsWith('monitor-loop.mp4')).src='data:video/mp4,broken';});
  await text('monitor-video-status','视频播放失败，请重新选择视频或切换屏幕内容。');
  await page.locator('[data-asset-id="monitor"] .model-library-add').click();
  await page.waitForFunction(()=>window.deskverse.getState().objects.filter(o=>o.role==='item').length===3&&document.getElementById('loading').hidden);

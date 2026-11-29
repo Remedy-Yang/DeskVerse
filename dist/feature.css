@@ -991,9 +991,9 @@ body[data-scene-tone="dark"] .optical-scale { color: #c1cad6; text-shadow: 0 1px
   gap: 8px;
   margin-bottom: 8px;
   padding: 7px;
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border-soft, var(--line));
   border-radius: 10px;
-  background: var(--surface-raised);
+  background: var(--surface-raised, #fcfaf5);
 }
 .monitor-video-player .button {
   min-width: 36px;
@@ -1024,6 +1024,10 @@ input.monitor-video-progress[type="range"] {
 }
 .monitor-video-progress[type="range"]::-moz-range-thumb { width: 8px; height: 8px; border-radius: 50%; }
 .monitor-video-progress:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .monitor-video-progress[type="range"]::-webkit-slider-runnable-track { border: 1px solid CanvasText; }
+  .monitor-video-progress[type="range"]::-moz-range-track { border: 1px solid CanvasText; }
+}
 .monitor-video-clock {
   display: flex;
   justify-content: space-between;
