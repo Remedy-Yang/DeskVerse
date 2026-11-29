@@ -87,6 +87,71 @@ function createScreen(model) {
   };
 }
 
+function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, topDepth, facing = 1, curve = 0}) {
+  // 联想模型的外壳、屏幕和原壁纸共用一个网格，只在屏幕的正面区域投影媒体。
+  const source = model.getObjectByProperty('isMesh', true);
+  const width = right - left, height = top - bottom;
+  const aspect = width / Math.hypot(height, topDepth - bottomDepth);
+  const screenRect = {value: new THREE.Vector4(left, bottom, width, height)};
+  const screenDepth = {value: new THREE.Vector4(bottomDepth, topDepth, facing, curve)};
+  const mediaSize = {value: new THREE.Vector2()};
+  const material = new THREE.MeshBasicMaterial({toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1});
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, {screenRect, screenDepth, mediaSize});
+    const screenVaryings = 'varying vec3 screenPosition;\nvarying vec3 screenViewPosition;\nvarying vec3 screenViewNormal;\n';
+    shader.vertexShader = `${screenVaryings}${shader.vertexShader}`
+      .replace('#include <project_vertex>', '#include <project_vertex>\nscreenPosition = position;\nscreenViewPosition = mvPosition.xyz;\nscreenViewNormal = normalMatrix[2];');
+    shader.fragmentShader = `
+      ${screenVaryings}
+      uniform vec4 screenRect;
+      uniform vec4 screenDepth;
+      uniform vec2 mediaSize;
+      ${shader.fragmentShader}`.replace('#include <map_fragment>', `
+      vec2 screenUV = (screenPosition.xy - screenRect.xy) / screenRect.zw;
+      float centeredX = 2.0 * screenUV.x - 1.0;
+      float minDepth = mix(screenDepth.x, screenDepth.y, screenUV.y) + screenDepth.w * centeredX * centeredX;
+      // 只投影面向屏幕正面的三角形，避免在背壳与侧边显示媒体。
+      float faceZ = normalize(cross(dFdx(screenPosition), dFdy(screenPosition))).z;
+      if (screenDepth.z < 0.0) screenUV.x = 1.0 - screenUV.x;
+      vec2 mediaUV = (screenUV - 0.5) / mediaSize + 0.5;
+      // 在裁剪和留黑边之前计算梯度，保证缩小时正确采样图片 mipmap。
+      vec2 mediaDx = dFdx(mediaUV), mediaDy = dFdy(mediaUV);
+      // 仅曲面屏限制斜后方视角。平面屏以三角形朝向为准，允许俯视被倾斜或拉伸的面板。
+      if (screenDepth.w != 0.0) {
+        vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
+        if (dot(normalize(screenViewNormal), viewToCamera) * screenDepth.z < -0.4) discard;
+      }
+      if (faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
+      if (any(lessThan(mediaUV, vec2(0.0))) || any(greaterThan(mediaUV, vec2(1.0)))) {
+        diffuseColor.rgb = vec3(0.006, 0.007, 0.006);
+      } else {
+        ${THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'textureGrad( map, mediaUV, mediaDx, mediaDy )')}
+      }
+    `);
+  };
+  const screen = new THREE.Mesh(source.geometry, material);
+  screen.name = 'deskverse-monitor-screen';
+  screen.userData.renderOnly = true;
+  screen.userData.noCollision = true;
+  screen.raycast = () => {};
+  screen.renderOrder = 1;
+  screen.visible = false;
+  source.add(screen);
+  return {
+    setTexture(texture, mediaAspect) {
+      if (texture) mediaSize.value.set(Math.min(1, mediaAspect / aspect), Math.min(1, aspect / mediaAspect));
+      if (material.map?.isVideoTexture !== texture?.isVideoTexture || Boolean(material.map) !== Boolean(texture)) material.needsUpdate = true;
+      material.map = texture;
+      screen.visible = Boolean(texture);
+      return false;
+    },
+    dispose() {
+      screen.removeFromParent();
+      material.dispose();
+    },
+  };
+}
+
 function waitForMedia(media, src, event, message, signal) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(failed, 12000);
@@ -107,7 +172,11 @@ function waitForMedia(media, src, event, message, signal) {
 
 function releaseMedia(media) {
   if (!media) return;
-  media.texture?.dispose();
+  if (media.texture) {
+    media.texture.dispose();
+    // 材质的缓存 uniform 可能还引用已释放的纹理，解除它对图片或视频元素的引用。
+    media.texture.image = null;
+  }
   if (media.video) {
     media.video.pause();
     media.video.removeAttribute('src');
@@ -392,7 +461,7 @@ function createPlayer(updateScreen, onChange, onFrame, initial) {
   };
 }
 
-export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame, onShadowChange) {
+export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame, onShadowChange, screenProfile) {
   let screen;
   let active = null;
   let scheduled = false;
@@ -416,7 +485,7 @@ export function createMonitorVideo(model, root, getWorkspace, onChange, onFrame,
       if (active) {
         if (!screen) {
           root.updateMatrixWorld(true);
-          screen = createScreen(model);
+          screen = screenProfile ? createProjectedScreen(model, screenProfile) : createScreen(model);
         }
         if (!players.has(active)) players.set(active, create());
         players.get(active).setActive(true);

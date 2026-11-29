@@ -514,7 +514,7 @@ canvas.addEventListener('lostpointercapture',endSeatLook);
 canvas.addEventListener('dblclick',event=>{const r=hit(event);if(r){select(r.id);focus(r.root);}});
 function setBusy(value,text){busy=value;modelLibrary?.setBusy(value);$('loading').hidden=!value;if(text)$('loading-text').textContent=text;for(const id of ['import-layout','upload-zone','import-table','load-real','load-demo','delete-object','reset-import-size','confirm-size','center-object','turn-left','turn-right','reset-rotation','export','render-export','view-distance-range','seat-view','seat-distance-range','chair-height-range','person-height','lighting-preset','lighting-intensity','lighting-warmth'])$(id).disabled=value;for(const button of document.querySelectorAll('[data-distance],[data-seat-distance],[data-workspace],[data-projection]'))button.disabled=value;renderDrawerControls();historyButtons();if(!value)inspector();renderSizeVariants(item());}
 // 解析、尺寸归一化和机构准备均在离线对象上完成；失败不会移除当前桌柜。
-async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,...options}={},template=null){
+async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,monitorScreen,...options}={},template=null){
  const modelScene=template?cloneModelScene(template):await parseModelScene(loader,buffer),preparedRoots=[modelScene];
  try{
  let hasMesh=false;modelScene.traverse(o=>{if(o.isMesh){hasMesh=true;o.castShadow=true;o.receiveShadow=options.icon!=='monitor';const materials=Array.isArray(o.material)?o.material:[o.material];for(const material of materials){if(!material?.isMeshStandardMaterial)continue;const isWood=/wood|pbr|base_basic|transferred/i.test(material.name||'')||role==='table';if(isWood){material.roughness=Math.max(material.roughness??.7,.62);material.metalness=0;material.envMapIntensity=.55;}}}});if(!hasMesh)throw new Error('GLB 中没有网格模型。');
@@ -546,11 +546,11 @@ async function prepareBuffer(buffer,sourceFile,role='item', {monitorVideo,...opt
   if(chairModel&&options.includeChair===false)releaseModelResources([chairModel],[root]);
  }
  if(role==='item')bindAssetLights(modelScene,options.lightEffect);
- if(builtin==='monitor'||monitorVideo){
+ if(builtin==='monitor'||monitorVideo||monitorScreen){
   r.monitorVideo=createMonitorVideo(modelScene,root,()=>layouts.id,()=>{
    monitorRecords.add(r);
    if(item()===r)syncMonitorVideoPanel();
-  },()=>{if(!renderDialog.open)requestRender();},requestShadow);
+  },()=>{if(!renderDialog.open)requestRender();},requestShadow,monitorScreen);
  }
  cacheStaticBounds(root);
  for(const child of children)cacheStaticBounds(child.root);
@@ -717,7 +717,7 @@ async function importLayout(files){
      if(asset.file){
       if(descriptor.role!==asset.role)throw new Error('内置模型类型不匹配。');
       options={...asset.options,...options};
-     }else options.monitorVideo=asset.options.monitorVideo;
+     }else ({monitorVideo:options.monitorVideo,monitorScreen:options.monitorScreen}=asset.options);
      const label='资产库模型加载失败：'+(asset.name||asset.file);
      buffer=sharedSources.get(path)?.buffer||await fetchModelBuffer(path,label);
      if(repeatedPaths.has(path)&&!sharedSources.has(path))sharedSources.set(path,{buffer,template:undefined});
