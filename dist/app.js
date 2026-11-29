@@ -747,7 +747,7 @@ async function importLayout(files){
     }
     prepared=await prepareBuffer(buffer,asset?.path??descriptor.sourceFile,descriptor.role,{...options,includeChair:true},descriptor.role==='item'?shared?.template:null);
     if(!path)customBuffers.set(prepared.record,{buffer,identity:customIdentity});
-    prepared.record.layoutSource.modelName=descriptor.modelName;
+    prepared.record.layoutSource.modelName=asset?.previousPath?asset.name:descriptor.modelName;
     staged.push(prepared.record,...prepared.children);groups.set(key,prepared);
    }
    const r=part==='chair'?prepared.children.find(r=>r.furniture==='chair'):prepared.record;

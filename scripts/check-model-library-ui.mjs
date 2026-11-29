@@ -193,6 +193,21 @@ try{
  await input.setInputFiles([customLayout,{...original,name:'杯子.glb'}]);
  await importedCount(1);
  assert.deepEqual(await currentModels(),[{sourceFile:customPath,dimensionsCm:restored.dimensionsCm}]);
+ // 旧库路径可带历史模型名称，重新导出后仍应直接识别内置模型。
+ const previousPath='/models/04-生活摆件/杯子/base_basic_pbr.glb';
+ const previousLayout={...layout,buffer:Buffer.from(JSON.stringify({
+  ...json,
+  models:{custom:{...json.models.custom,sourceFile:previousPath,modelName:'旧版杯子'}},
+  objects:[{...json.objects[0],sourceFile:previousPath,name:'旧版杯子'}]
+ }))};
+ const restoreCount=()=>page.waitForFunction(()=>document.getElementById('toast').textContent.startsWith('已恢复 1 个模型'));
+ await input.setInputFiles(previousLayout);
+ await page.waitForFunction(()=>window.deskverse.getState().objects[0]?.name==='旧版杯子',null,{timeout:8000});
+ const migrated=await downloadLayout(),migratedModels=await currentModels();
+ await page.reload();await importedCount(3);
+ await input.setInputFiles(migrated);
+ await importedCount(1);await restoreCount();
+ assert.deepEqual(await currentModels(),migratedModels);
  assert.deepEqual(errors,[]);
  console.log('Model library UI passed: keyboard filters, model aliases, Lenovo placement and layout recovery with colliding file names.');
 }finally{await browser.close();}
