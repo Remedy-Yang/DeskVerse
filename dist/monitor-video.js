@@ -87,24 +87,48 @@ function createScreen(model) {
   };
 }
 
-function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, topDepth, facing = 1, curve = 0}) {
-  // 联想模型的外壳、屏幕和原壁纸共用一个网格，只在屏幕的正面区域投影媒体。
+function screenGeometry(source, left, right, bottom, top) {
+  const position = source.getAttribute('position'), index = source.getIndex();
+  const outside = new Uint8Array(position.count);
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i);
+    outside[i] = (x < left ? 1 : x > right ? 2 : 0) | (y < bottom ? 4 : y > top ? 8 : 0);
+  }
+  const triangles = [], count = index?.count ?? position.count;
+  for (let i = 0; i < count; i += 3) {
+    const a = index ? index.getX(i) : i;
+    const b = index ? index.getX(i + 1) : i + 1;
+    const c = index ? index.getX(i + 2) : i + 2;
+    // 保留跨过屏幕边界的三角形，让着色器精确裁剪。
+    if (!(outside[a] & outside[b] & outside[c])) triangles.push(a, b, c);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', position);
+  geometry.setIndex(triangles);
+  return geometry;
+}
+
+function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, topDepth, facing = 1, curve = 0, frontDepthRange = 0}) {
+  // 扫描模型的外壳、屏幕和原壁纸共用一个网格，只在屏幕正面投影媒体。
   const source = model.getObjectByProperty('isMesh', true);
   const width = right - left, height = top - bottom;
   const aspect = width / Math.hypot(height, topDepth - bottomDepth);
   const screenRect = {value: new THREE.Vector4(left, bottom, width, height)};
   const screenDepth = {value: new THREE.Vector4(bottomDepth, topDepth, facing, curve)};
+  const depthRange = {value: frontDepthRange};
+  const screenNormal = {value: new THREE.Vector3(0, (bottomDepth - topDepth) / height, facing)};
   const mediaSize = {value: new THREE.Vector2()};
   const material = new THREE.MeshBasicMaterial({toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1});
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, {screenRect, screenDepth, mediaSize});
+    Object.assign(shader.uniforms, {screenRect, screenDepth, depthRange, screenNormal, mediaSize});
     const screenVaryings = 'varying vec3 screenPosition;\nvarying vec3 screenViewPosition;\nvarying vec3 screenViewNormal;\n';
-    shader.vertexShader = `${screenVaryings}${shader.vertexShader}`
-      .replace('#include <project_vertex>', '#include <project_vertex>\nscreenPosition = position;\nscreenViewPosition = mvPosition.xyz;\nscreenViewNormal = normalMatrix[2];');
+    shader.vertexShader = `uniform vec3 screenNormal;\n${screenVaryings}${shader.vertexShader}`
+      .replace('#include <project_vertex>', '#include <project_vertex>\nscreenPosition = position;\nscreenViewPosition = mvPosition.xyz;\nscreenViewNormal = normalMatrix * screenNormal;');
     shader.fragmentShader = `
       ${screenVaryings}
       uniform vec4 screenRect;
       uniform vec4 screenDepth;
+      uniform float depthRange;
       uniform vec2 mediaSize;
       ${shader.fragmentShader}`.replace('#include <map_fragment>', `
       vec2 screenUV = (screenPosition.xy - screenRect.xy) / screenRect.zw;
@@ -116,12 +140,13 @@ function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, to
       vec2 mediaUV = (screenUV - 0.5) / mediaSize + 0.5;
       // 在裁剪和留黑边之前计算梯度，保证缩小时正确采样图片 mipmap。
       vec2 mediaDx = dFdx(mediaUV), mediaDy = dFdy(mediaUV);
-      // 仅曲面屏限制斜后方视角。平面屏以三角形朝向为准，允许俯视被倾斜或拉伸的面板。
-      if (screenDepth.w != 0.0) {
-        vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
-        if (dot(normalize(screenViewNormal), viewToCamera) * screenDepth.z < -0.4) discard;
-      }
-      if (faceZ * screenDepth.z <= 0.0 || any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || screenPosition.z * screenDepth.z < minDepth) discard;
+      // 依据屏幕倾角排除背面，而非以机身坐标轴判断；倾斜屏仍可从俯视角观看。
+      vec3 viewToCamera = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(-screenViewPosition);
+      if (dot(normalize(screenViewNormal), viewToCamera) < -0.4) discard;
+      float depthGap = screenPosition.z * screenDepth.z - minDepth;
+      // 扫描有褶皱时保留屏幕深度区间内的三角形，并避开更靠前的机身。
+      if (depthRange > 0.0 ? depthGap > depthRange : faceZ * screenDepth.z <= 0.0) discard;
+      if (any(lessThan(screenUV, vec2(0.0))) || any(greaterThan(screenUV, vec2(1.0))) || depthGap < 0.0) discard;
       if (any(lessThan(mediaUV, vec2(0.0))) || any(greaterThan(mediaUV, vec2(1.0)))) {
         diffuseColor.rgb = vec3(0.006, 0.007, 0.006);
       } else {
@@ -129,7 +154,8 @@ function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, to
       }
     `);
   };
-  const screen = new THREE.Mesh(source.geometry, material);
+  const geometry = screenGeometry(source.geometry, left, right, bottom, top);
+  const screen = new THREE.Mesh(geometry, material);
   screen.name = 'deskverse-monitor-screen';
   screen.userData.renderOnly = true;
   screen.userData.noCollision = true;
@@ -147,6 +173,9 @@ function createProjectedScreen(model, {left, right, bottom, top, bottomDepth, to
     },
     dispose() {
       screen.removeFromParent();
+      // 只释放媒体层自己的索引，原模型拥有共享的顶点缓冲。
+      geometry.deleteAttribute('position');
+      geometry.dispose();
       material.dispose();
     },
   };
