@@ -26,7 +26,8 @@ export function layoutUploadNames(models){
  }
  const reserved=new Set(Array.from(originals.keys(),name=>name.toLowerCase()));
  for(const [filename,owners] of originals){
-  const preferred=owners.length===1?owners:owners.filter(resource=>resource.alias===filename);
+  const stem=filename.replace(/\.glb$/i,'');
+  const preferred=owners.length===1?owners:owners.filter(resource=>resource.alias===stem+'.glb');
   if(preferred.length===1)preferred[0].names.push(preferred[0].original);
  }
  const collisions=[];

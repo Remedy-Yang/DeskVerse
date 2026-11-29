@@ -59,3 +59,11 @@ test('Layout upload names preserve case-distinct originals and reserve both agai
  ]));
  assert.deepEqual([...names.values()],[['Seat.glb'],['seat.glb'],['other.glb','SEAT (2).glb']]);
 });
+
+test('Shared originals keep their recorded extension and use a distinct name for the second model',()=>{
+ const names=layoutUploadNames(new Map([
+  ['upper',{sourceFile:'Seat.GLB',modelName:'Seat'}],
+  ['second',{sourceFile:'Seat.GLB',modelName:'Seat (2)'}]
+ ]));
+ assert.deepEqual([...names.values()],[['Seat.GLB'],['Seat (2).glb']]);
+});

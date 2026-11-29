@@ -152,7 +152,7 @@ try{
  assert.deepEqual(await currentModels(),distinctModels);
 
  // 两个同名原件和一个带后缀的原件同时存在时，重命名副本必须避开带后缀的原件。
- const firstSeat={...firstFile,name:'Seat.glb'},secondSeat={...secondFile,name:'Seat.glb'};
+ const firstSeat={...firstFile,name:'Seat.GLB'},secondSeat={...secondFile,name:'Seat.GLB'};
  await localInput.setInputFiles(firstSeat);await importedCount(4);
  await localInput.setInputFiles(secondSeat);await importedCount(5);
  const reservedFile={...firstFile,name:'Seat (2).glb',buffer:await readFile('dist/assets/demo-table.glb')};
