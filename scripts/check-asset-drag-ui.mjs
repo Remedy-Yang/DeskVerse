@@ -101,7 +101,9 @@ try{
  assert.equal(await page.locator('#drop-overlay').isHidden(),true);
  await card.getByRole('button',{name:/添加/}).click();
  await waitForAdded(2);
+ await page.setViewportSize({width:1024,height:900});
  if(!await page.locator('#assets-dock').isVisible())await page.locator('#toggle-assets').click();
+ assert.ok(await page.locator('#plan-map').isHidden());
  assert.ok(await canvas.isVisible());
  const bounds=await canvas.boundingBox();
  await preview.dragTo(canvas,{targetPosition:{x:Math.round(bounds.width*.7),y:Math.round(bounds.height*.55)}});
