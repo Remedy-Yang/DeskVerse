@@ -16,7 +16,7 @@ export function initModelLibrary({container,dropTargets,loader,onAdd,onError}){
  const search=$('model-library-search'),clear=$('model-library-search-clear'),filters=$('model-library-filters'),status=$('model-library-status'),reset=$('model-library-reset');
  const ui=new AbortController(),listener={signal:ui.signal};
  let disposed=false,started=false,busy=false,adding=null,running=false,scheduled=null,previewRenderer=null,controller=null,customId=0;
- let category='',productType=null;
+ let category='',productType=null,draggedAsset=null;
  const empty=node('div','model-library-empty');empty.id='model-library-empty';
  empty.append(node('p','model-library-empty-title','没有找到匹配的模型'));
  const emptyReset=button('model-library-empty-action','清空搜索和筛选');empty.append(emptyReset);
@@ -147,14 +147,15 @@ export function initModelLibrary({container,dropTargets,loader,onAdd,onError}){
  for(const target of dropTargets){
   target.addEventListener('dragover',event=>{
    const transfer=event.dataTransfer;
-   if(busy||adding||!transfer?.types.includes(assetDragType))return;
+   if(!draggedAsset||busy||adding||!transfer?.types.includes(assetDragType))return;
    event.preventDefault();transfer.dropEffect='copy';
   },listener);
   target.addEventListener('drop',event=>{
    const transfer=event.dataTransfer;
-   if(!transfer?.types.includes(assetDragType))return;
+   if(!draggedAsset||transfer?.getData(assetDragType)!==draggedAsset.name)return;
    event.preventDefault();
-   void addAsset(assets.get(transfer.getData(assetDragType)));
+   const asset=draggedAsset;draggedAsset=null;
+   void addAsset(asset);
   },listener);
  }
  function addCard(asset){
@@ -182,7 +183,9 @@ export function initModelLibrary({container,dropTargets,loader,onAdd,onError}){
    if(add.disabled||!event.dataTransfer){event.preventDefault();return;}
    event.dataTransfer.effectAllowed='copy';
    event.dataTransfer.setData(assetDragType,asset.name);
+   draggedAsset=asset;
   },listener);
+  element.addEventListener('dragend',()=>{draggedAsset=null;},listener);
   element.addEventListener('click',event=>{if(!event.target.closest('button'))add.click();},listener);
   observer.observe(element);
  }

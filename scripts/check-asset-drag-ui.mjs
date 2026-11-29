@@ -22,6 +22,17 @@ try{
 
  await preview.dragTo(page.locator('#plan-map'));
  await waitForAdded(1);
+ const dragOverAccepted=transfer=>canvas.evaluate((element,dataTransfer)=>{
+  return !element.dispatchEvent(new DragEvent('dragover',{dataTransfer,bubbles:true,cancelable:true}));
+ },transfer);
+ const foreignDrag=await page.evaluateHandle(()=>{
+  const transfer=new DataTransfer();
+  transfer.setData('application/x-deskverse-asset','小新 M1 轻音鼠标');
+  return transfer;
+ });
+ assert.equal(await dragOverAccepted(foreignDrag),false);
+ await canvas.dispatchEvent('drop',{dataTransfer:foreignDrag});
+ assert.ok(await page.locator('#loading').isHidden());
  const bytes=await readFile('dist/assets/demo-lamp.glb');
  const transfer=await page.evaluateHandle(data=>{
   const transfer=new DataTransfer();
@@ -30,12 +41,19 @@ try{
  },[...bytes]);
  await canvas.dispatchEvent('dragenter',{dataTransfer:transfer});
  await page.locator('#drop-overlay').waitFor({state:'visible'});
+ assert.equal(await dragOverAccepted(transfer),true);
  await canvas.dispatchEvent('drop',{dataTransfer:transfer});
  await waitForCount(5);
  assert.ok(await page.evaluate(()=>window.deskverse.getState().objects.some(item=>item.sourceFile==='dragged-lamp.glb')));
  assert.equal(await page.locator('#drop-overlay').isHidden(),true);
- assert.deepEqual(errors,[]);
  await page.locator('[data-asset-id="lenovo-xiaoxin-m1"]').getByRole('button',{name:/添加/}).click();
  await waitForAdded(2);
- console.log('Asset dragging UI passed: 3D viewport, undo, 2D plan, local GLB file drop, and click to add.');
+ await page.setViewportSize({width:1024,height:900});
+ if(!await page.locator('#assets-dock').isVisible())await page.locator('#toggle-assets').click();
+ assert.ok(await page.locator('#plan-map').isHidden());
+ const bounds=await canvas.boundingBox();
+ await preview.dragTo(canvas,{targetPosition:{x:Math.round(bounds.width*.7),y:Math.round(bounds.height*.55)}});
+ await waitForAdded(3);
+ assert.deepEqual(errors,[]);
+ console.log('Asset dragging UI passed: 3D viewport (wide and narrow), undo, 2D plan, foreign drag rejection, local GLB file drop, and click to add.');
 }finally{await browser.close();}
