@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-DeskVerse Studio：浏览器端三维桌面摆放工作台。基础摆放无后端、无 CDN、无构建步骤；照片建模使用 Python 本机 Rodin 代理。团队分工「三」的交付物。
+DeskVerse Studio：浏览器端三维桌面摆放工作台。基础摆放无后端、无 CDN、无构建步骤；照片建模使用 Python 本机 Rodin 代理。
 
 **最重要的一点：`dist/` 不是构建产物目录，它同时是源码目录和交付物目录。** 没有 bundler、没有 `npm run build`。浏览器通过 `dist/index.html` 里的 importmap 直接解析裸模块名。
 
@@ -10,7 +10,7 @@ DeskVerse Studio：浏览器端三维桌面摆放工作台。基础摆放无后�
 
 - 场景摆放和尺寸图 OCR 在本机处理；照片建模只在用户确认后上传所选照片到 Rodin，并消耗账户 API credits。场景刷新即清空，本机生成任务与 GLB 保存在被忽略的 `.deskverse/`。
 - 离线可用：Three.js r180 与 Draco / Meshopt / KTX2 解码器已 vendored 进 `dist/vendor/three/`；Tesseract.js worker、LSTM 核心和简体中文模型位于 `dist/vendor/ocr/`。
-- 对外契约是 `window.deskverse`（供队友「4 号」做越界/重叠判断接入），见 `README.md` 的「给 4 号同学的接口」。
+- 对外契约是 `window.deskverse`；使用或修改场景状态、越界和重叠判断接口时，见 [README 的集成接口](README.md#集成接口)。
 
 ## Git Collaboration Workflow
 
@@ -188,4 +188,4 @@ graph LR
 - 实体椅子前后滑杆必须读取事件值后再触发 `select` / `mutate`，避免重新渲染控制面板把正在拖动的值覆盖；范围固定为 -30 至 +120 cm，原位保存在 `chairHomeZ`。
 - 新增用例约定：沿用 `near(actual, expected)`（容差 `1e-5`）做浮点断言；沿用 `record()` 工厂构造 `BoxGeometry(2,4,6)` + `normalizeModel(m, 60)` 得 20×40×60 的基准记录；标题用英文陈述句描述行为。
 - 照片建模有 `scripts/check-photo-ui.mjs` 的 Chrome / Playwright 交互验收，默认模拟生成接口并保存桌面/移动端截图，禁止把模拟任务当作真实生成质量验证。其余摆放工具仍需人工浏览器验收；静态校验会检查自有模块中的 DOM ID 引用。
-- 已知文档不一致，别照抄 README：README 提到的 `base_basic_pbr.glb` / `monitor_demo.glb` 是导入后的来源名，磁盘资产实际为 `desk-real.glb` / `monitor-real.glb`。
+- `sourceFile` 是布局来源标识，不保证与磁盘文件同名。默认桌柜和显示器的交付文件分别是 `dist/assets/desk-real.glb` 和 `dist/assets/monitor-real.glb`。
